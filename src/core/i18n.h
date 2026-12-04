@@ -29,6 +29,7 @@ inline std::wstring StudioSettingsPath() {
 struct StudioSettings {
     std::wstring language = L"auto";   // "auto", "tr", "en"
     float uiScale = 1.0f;              // 0.80 .. 1.30
+    bool tutorialSeen = false;
 };
 
 inline float ClampUiScale(float s) {
@@ -48,6 +49,7 @@ inline StudioSettings LoadStudioSettings() {
     else if (_wcsicmp(pref.c_str(), L"en") == 0) st.language = L"en";
     else st.language = L"auto";
     st.uiScale = ClampUiScale((float)j.Get("uiScale").AsNumber(1.0));
+    st.tutorialSeen = j.Get("tutorialSeen").AsBool(false);
     return st;
 }
 
@@ -57,6 +59,7 @@ inline void SaveStudioSettings(const StudioSettings& st) {
     Json j = Json::Object();
     j["language"] = st.language;
     j["uiScale"] = Json((double)ClampUiScale(st.uiScale));
+    j["tutorialSeen"] = st.tutorialSeen;
     std::string s = j.Dump(true);
     WriteWholeFile(p, s.data(), s.size());
 }

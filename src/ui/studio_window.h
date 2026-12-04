@@ -53,8 +53,9 @@ private:
     enum Ids {
         ID_TAB0 = 10,
         ID_STUDIO_LANG0 = 20,       // 3 pills in caption bar: Auto, TR, EN
-        ID_SCALE_DOWN = 23, ID_SCALE_RESET, ID_SCALE_UP,
-        ID_SETUP_LANG0 = 27,        // 3 chips in General tab: Auto, TR, EN
+        ID_SCALE_DOWN = 23, ID_SCALE_RESET, ID_SCALE_UP, ID_TOUR_HELP,
+        ID_SETUP_LANG0 = 28,        // 3 chips in General tab: Auto, TR, EN
+        ID_TOUR_NEXT = 95, ID_TOUR_BACK, ID_TOUR_SKIP,
         ID_PRESET0 = 30,
         ID_LAYOUT0 = 50,
         ID_PROGRESS0 = 60,
@@ -80,6 +81,7 @@ private:
     // Paint helpers
     void PaintSidebar(Graphics& g, const D2D1_RECT_F& r);
     void PaintPreview(Graphics& g, const D2D1_RECT_F& r);
+    void PaintTutorialOverlay(Graphics& g, float w, float h);
     float PaintTabGeneral(Graphics& g, D2D1_RECT_F r, float y);
     float PaintTabTheme(Graphics& g, D2D1_RECT_F r, float y);
     float PaintTabSteps(Graphics& g, D2D1_RECT_F r, float y);
@@ -108,6 +110,10 @@ private:
     // Interactions & logic
     void Click(int id);
     void StepUiScale(int delta);    // -1 down, 0 reset to 100%, +1 up
+    void StartTutorial();
+    void SetTourStep(int step);
+    void StopTutorial();
+    D2D1_RECT_F CurrentTourTarget(float& outRadius) const;
     void ShowBuildReportDialog();
     void PreviewAction(WizardAction a);
     void ApplyConfigToPreview(bool reloadImages = false);
@@ -126,6 +132,14 @@ private:
     Lang lang_ = Lang::Tr;
     D2D1_RECT_F captionLangBar_{};
     D2D1_RECT_F captionScaleBar_{};
+    D2D1_RECT_F captionHelpBtn_{};
+
+    // Quick Tutorial spotlight tour state
+    bool tourActive_ = false;
+    int tourStep_ = 0;
+    float tourTime_ = 0.f;
+    Anim tourL_, tourT_, tourR_, tourB_, tourRad_, tourFade_;
+    D2D1_RECT_F tourRectTabs_{}, tourRectSidebarBody_{}, tourRectPreview_{}, tourRectTopTools_{}, tourRectBuild_{};
 
     Tab tab_ = TabGeneral;
     Anim tabAnim_;

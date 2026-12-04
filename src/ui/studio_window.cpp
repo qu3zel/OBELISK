@@ -13,6 +13,8 @@ static const float kSidebarW = 432.f;
 static const UINT_PTR kEditBaseId = 2000;
 static const int kFocusZoneBase = 400;
 static const UINT kMsgBuildFinished = WM_APP + 1;
+static const UINT kMsgFirstRunPrompt = WM_APP + 2;
+static const int kTourSteps = 6;
 
 namespace {
 
@@ -111,6 +113,7 @@ bool StudioWindow::Init(const std::wstring& projectToOpen) {
     ShowWindow(hwnd_, SW_SHOW);
     UpdateWindow(hwnd_);
     if (cfg_.theme.bgEffect == BgEffect::Aurora) RequestAnimation();
+    if (!settings_.tutorialSeen) PostMessageW(hwnd_, kMsgFirstRunPrompt, 0, 0);
     return true;
 }
 
@@ -188,7 +191,7 @@ void StudioWindow::SyncEdits() {
     bool anyChanged = false;
     for (int i = 0; i < ED_COUNT; ++i) {
         if (!edits_[i]) continue;
-        bool show = settled && editWanted_[i] && RW(editRects_[i]) > 8.f && RH(editRects_[i]) > 8.f;
+        bool show = !tourActive_ && settled && editWanted_[i] && RW(editRects_[i]) > 8.f && RH(editRects_[i]) > 8.f;
         if (show) {
             D2D1_RECT_F r = editRects_[i];
             RECT px{};
@@ -347,7 +350,8 @@ void StudioWindow::RecalcSources() {
 // ========================================================================= custom controls
 bool StudioWindow::IsSidebarZone(int id) const {
     if (id == ID_BUILD || id == ID_PREVIEW_RESET) return false;
-    if (id >= ID_STUDIO_LANG0 && id <= ID_SCALE_UP) return false;
+    if (id >= ID_STUDIO_LANG0 && id <= ID_TOUR_HELP) return false;
+    if (id >= ID_TOUR_NEXT && id <= ID_TOUR_SKIP) return false;
     if (id >= ID_PREVIEW_STEP0 && id < ID_PREVIEW_STEP0 + 16) return false;
     return true;
 }
@@ -405,7 +409,7 @@ void StudioWindow::EditBox(Graphics& g, EditSlot slot, const D2D1_RECT_F& box, c
         editWanted_[slot] = true;
         zones_.push_back({box, kFocusZoneBase + (int)slot, true});
     }
-    if (!fits || !lastEditVis_[slot] || tabAnim_.value <= 0.96f) {
+    if (!fits || !lastEditVis_[slot] || tabAnim_.value <= 0.96f || tourActive_) {
         TextStyle ts; ts.size = 12.2f; ts.wrap = multiline; ts.valign = multiline ? ParaAlign::Top : ParaAlign::Middle;
         D2D1_RECT_F ir = multiline ? Inset(box, 10, 8) : Inset(box, 10, 0);
         g.PushClip(ir);
@@ -478,17 +482,29 @@ void StudioWindow::OnPaint(Graphics& g, float w, float h) {
     TextStyle sub; sub.size = 12.f;
     g.Text(L"Builder Studio", D2D1::RectF(172, 0, 290, captionHeight_), pal_.text2, sub);
 
-    // Right utility cluster: [ − 100% + ]  [ OTO | TR | EN ]
+    // Right utility cluster: [ ? ]  [ − 100% + ]  [ OTO | TR | EN ]
     float capRight = w - 46.f * 3 - 14.f;
     captionLangBar_ = Rect(capRight - 118.f, 9.f, 118.f, 26.f);
     captionScaleBar_ = Rect(captionLangBar_.left - 8.f - 102.f, 9.f, 102.f, 26.f);
+    captionHelpBtn_ = Rect(captionScaleBar_.left - 8.f - 26.f, 9.f, 26.f, 26.f);
+    tourRectTopTools_ = D2D1::RectF(captionHelpBtn_.left - 6.f, 4.f, captionLangBar_.right + 6.f, captionHeight_ - 4.f);
 
     // Center project title (clamped cleanly between left brand and right utility cluster)
     std::wstring proj = projectPath_.empty() ? T(lang_, L"Yeni Proje", L"Untitled Project") : PathFileName(projectPath_);
     TextStyle pc = sub; pc.align = TextAlign::Center;
-    if (captionScaleBar_.left > 320.f)
+    if (captionHelpBtn_.left > 320.f)
         g.Text(proj + L"  ·  " + (cfg_.appName.empty() ? T(lang_, L"Adsız Uygulama", L"Unnamed App") : cfg_.appName),
-               D2D1::RectF(286, 0, captionScaleBar_.left - 14.f, captionHeight_), WithAlpha(pal_.text2, 0.9f), pc);
+               D2D1::RectF(286, 0, captionHelpBtn_.left - 14.f, captionHeight_), WithAlpha(pal_.text2, 0.9f), pc);
+
+    // Quick Tutorial "?" button
+    {
+        zones_.push_back({captionHelpBtn_, ID_TOUR_HELP, true});
+        float hh = Hover(ID_TOUR_HELP);
+        g.FillRound(captionHelpBtn_, 7, tourActive_ ? WithAlpha(pal_.accent, 0.22f) : (hh > 0.01f ? WithAlpha(pal_.accent, 0.14f * hh) : pal_.surface));
+        g.StrokeRound(captionHelpBtn_, 7, (tourActive_ || hh > 0.1f) ? WithAlpha(pal_.accent, 0.7f) : pal_.border, 1.f);
+        TextStyle qm; qm.size = 11.5f; qm.align = TextAlign::Center; qm.weight = DWRITE_FONT_WEIGHT_SEMI_BOLD;
+        g.Text(L"?", captionHelpBtn_, (tourActive_ || hh > 0.1f) ? pal_.accent : pal_.text2, qm);
+    }
 
     // Scale pill: [ − | 100% | + ]
     g.FillRound(captionScaleBar_, 7, pal_.surface);
@@ -536,6 +552,7 @@ void StudioWindow::OnPaint(Graphics& g, float w, float h) {
     float sw = std::min(kSidebarW, std::max(336.f, w * 0.42f));
     PaintSidebar(g, D2D1::RectF(0, captionHeight_, sw, h));
     PaintPreview(g, D2D1::RectF(sw, captionHeight_, w, h));
+    if (tourActive_) PaintTutorialOverlay(g, w, h);
     PaintCaptionButtons(g, pal_, w);
 }
 
@@ -550,6 +567,7 @@ void StudioWindow::PaintSidebar(Graphics& g, const D2D1_RECT_F& r) {
         T(lang_, L"Adımlar", L"Steps"),
         T(lang_, L"Dışa Aktar", L"Export")};
     D2D1_RECT_F bar = D2D1::RectF(r.left + 18, r.top + 14, r.right - 18, r.top + 50);
+    tourRectTabs_ = Inset(bar, -6.f, -5.f);
     g.FillRound(bar, 9, pal_.bg);
     g.StrokeRound(bar, 9, pal_.border, 1.f);
     float tw = RW(bar) / TabCount;
@@ -566,6 +584,7 @@ void StudioWindow::PaintSidebar(Graphics& g, const D2D1_RECT_F& r) {
 
     // Scrollable content viewport
     sidebarVp_ = D2D1::RectF(r.left, bar.bottom + 10, r.right - 1, r.bottom - 104);
+    tourRectSidebarBody_ = D2D1::RectF(r.left + 12.f, sidebarVp_.top + 2.f, r.right - 12.f, std::min(sidebarVp_.bottom - 6.f, sidebarVp_.top + 430.f));
     D2D1_RECT_F content = D2D1::RectF(r.left + 22, sidebarVp_.top + 8, r.right - 22, sidebarVp_.bottom);
 
     float a = tabAnim_.value, ease = 1.f - (1.f - a) * (1.f - a);
@@ -630,7 +649,9 @@ void StudioWindow::PaintSidebar(Graphics& g, const D2D1_RECT_F& r) {
         g.FillRound(D2D1::RectF(pb.left, pb.top, pb.left + RW(pb) * v, pb.bottom), 1.5f, pal_.accent);
         g.RadialGlow(pb.left + RW(pb) * v, pb.top + 1.5f, 18, 6, WithAlpha(pal_.accent, 0.6f));
     }
-    Button(g, ID_BUILD, D2D1::RectF(foot.left + 22, foot.top + 48, foot.right - 22, foot.top + 88),
+    D2D1_RECT_F buildRect = D2D1::RectF(foot.left + 22, foot.top + 48, foot.right - 22, foot.top + 88);
+    tourRectBuild_ = Inset(buildRect, -8.f, -6.f);
+    Button(g, ID_BUILD, buildRect,
            building_ ? T(lang_, L"Setup Oluşturuluyor…", L"Building Setup…")
                      : T(lang_, L"Tek EXE Setup Oluştur", L"Build Single-EXE Setup"),
            true, !building_ && sourceFiles_ > 0);
@@ -1112,6 +1133,7 @@ void StudioWindow::PaintPreview(Graphics& g, const D2D1_RECT_F& r) {
     previewScale_ = std::max(0.25f, std::min(1.f, std::min(availW / kPreviewW, availH / kPreviewH)));
     float pw = kPreviewW * previewScale_, ph = kPreviewH * previewScale_;
     previewRect_ = Rect(r.left + (RW(r) - pw) * 0.5f, r.top + topPad + (availH - ph) * 0.5f, pw, ph);
+    tourRectPreview_ = D2D1::RectF(previewRect_.left - 12.f, r.top + 40.f, previewRect_.right + 12.f, previewRect_.bottom + 14.f);
 
     g.Shadow(previewRect_, 10.f * previewScale_, 26.f, 1.f);
     g.PushLayer(previewRect_, 1.f, 10.f * previewScale_);
@@ -1135,12 +1157,199 @@ void StudioWindow::PaintPreview(Graphics& g, const D2D1_RECT_F& r) {
            D2D1::RectF(previewRect_.left, previewRect_.bottom + 14, previewRect_.right, previewRect_.bottom + 34), pal_.text2, cap);
 }
 
+// ========================================================================= Quick Tutorial Spotlight Tour
+D2D1_RECT_F StudioWindow::CurrentTourTarget(float& outRadius) const {
+    switch (tourStep_) {
+        case 0: outRadius = RH(tourRectTabs_) * 0.5f; return tourRectTabs_;
+        case 1: outRadius = 22.f; return tourRectSidebarBody_;
+        case 2: outRadius = 22.f; return tourRectSidebarBody_;
+        case 3: outRadius = 22.f; return tourRectPreview_;
+        case 4: outRadius = RH(tourRectTopTools_) * 0.5f; return tourRectTopTools_;
+        default: outRadius = RH(tourRectBuild_) * 0.5f; return tourRectBuild_;
+    }
+}
+
+void StudioWindow::StartTutorial() {
+    tourActive_ = true;
+    tourTime_ = 0.f;
+    tourFade_.value = 0.f;
+    tourFade_.target = 1.f;
+    activeColorSlot_ = -1;
+    if (focusedEdit_ >= 0) { focusedEdit_ = -1; SetFocus(hwnd_); }
+    SetTourStep(0);
+    // Snap spotlight onto step 0 on start so it fades in cleanly without flying from (0,0).
+    float rad = 18.f;
+    D2D1_RECT_F r = CurrentTourTarget(rad);
+    tourL_.Set(r.left); tourT_.Set(r.top); tourR_.Set(r.right); tourB_.Set(r.bottom); tourRad_.Set(rad);
+    RequestAnimation();
+    Invalidate();
+}
+
+void StudioWindow::SetTourStep(int step) {
+    tourStep_ = std::max(0, std::min(kTourSteps - 1, step));
+    Tab wantTab = (tourStep_ == 2 || tourStep_ == 3) ? TabTheme : TabGeneral;
+    if (tab_ != wantTab) {
+        tab_ = wantTab;
+        scrollY_ = 0.f;
+        tabAnim_.value = 0.f;
+        tabAnim_.target = 1.f;
+    } else if (scrollY_ > 0.f) {
+        scrollY_ = 0.f;
+    }
+    RequestAnimation();
+    Invalidate();
+}
+
+void StudioWindow::StopTutorial() {
+    tourActive_ = false;
+    hover_.clear();
+    hot_ = 0;
+    pressed_ = 0;
+    Invalidate();
+}
+
+void StudioWindow::PaintTutorialOverlay(Graphics& g, float w, float h) {
+    // Replace underlying interactive zones so only tutorial controls receive clicks during the tour.
+    zones_.clear();
+    float rad = 18.f;
+    D2D1_RECT_F target = CurrentTourTarget(rad);
+    tourL_.target = target.left;
+    tourT_.target = target.top;
+    tourR_.target = target.right;
+    tourB_.target = target.bottom;
+    tourRad_.target = rad;
+
+    D2D1_RECT_F hole = D2D1::RectF(tourL_.value, tourT_.value, tourR_.value, tourB_.value);
+    float hr = std::max(6.f, std::min(tourRad_.value, std::min(RW(hole), RH(hole)) * 0.5f));
+    float fade = tourFade_.value;
+    float pulse = 0.5f + 0.5f * std::sin(tourTime_ * 3.4f);
+
+    // 1. Dark scrim with real transparent oval/rounded cutout
+    g.SpotlightScrim(D2D1::RectF(0, 0, w, h), hole, hr, D2D1::ColorF(0.02f, 0.024f, 0.035f, 0.78f * fade));
+
+    // 2. Pulsing champagne-gold halo rings around the cutout
+    float expand = 4.f + 5.f * pulse;
+    g.StrokeRound(Inset(hole, -expand, -expand), hr + expand, WithAlpha(pal_.accent, (0.34f - 0.16f * pulse) * fade), 2.f);
+    g.StrokeRound(Inset(hole, -1.5f, -1.5f), hr + 1.5f, WithAlpha(pal_.accent, 0.92f * fade), 2.f);
+
+    // 3. Step copy (bilingual TR / EN)
+    const wchar_t* titlesTr[kTourSteps] = {
+        L"Tasarım Sekmeleri", L"Uygulama ve Dosyalar", L"Tema, Yerleşim ve Efektler",
+        L"Canlı Etkileşimli Önizleme", L"Ölçek ve Dil Ayarı", L"Tek EXE Setup Oluştur"};
+    const wchar_t* titlesEn[kTourSteps] = {
+        L"Workspace Tabs", L"App Info & Files", L"Themes, Layouts & Effects",
+        L"Live Interactive Preview", L"UI Scale & Language", L"Build Single-EXE Setup"};
+    const wchar_t* bodiesTr[kTourSteps] = {
+        L"Genel bilgiler, görünüm, kurulum adımları ve dışa aktarma arasında buradan geçiş yapın.",
+        L"Uygulama adını, kurulum dizinini, özel .ico ikonunu ve paketlenecek dosyaları buradan ekleyin.",
+        L"Tek tıkla tema seçin; yerleşimi, renk paletini, köşe yarıçapını ve arka plan efektlerini özelleştirin.",
+        L"Tüm değişiklikler burada anlık görünür. Adımlara ve butonlara tıklayıp kurulumu canlı test edin.",
+        L"Arayüz ölçeğini (%80–%130) ve uygulama dilini (TR / EN) dilediğiniz zaman değiştirin. ? ile turu tekrar açabilirsiniz.",
+        L"Hazır olduğunuzda tüm dosyaları, özel temanızı ve kaldırıcıyı tek bir bağımsız .exe içine paketleyin."};
+    const wchar_t* bodiesEn[kTourSteps] = {
+        L"Switch between General info, Theme styling, Wizard steps, and Export options here.",
+        L"Configure app details, default install directory, custom .ico icon, and add files or folders to pack.",
+        L"Pick a one-click theme, switch layouts, customize colors with the HSV picker, and choose backdrop effects.",
+        L"Every edit updates live right here. Click step pills or wizard buttons to test the full flow interactively.",
+        L"Adjust UI scale (80%–130%) and switch language (TR / EN) anytime. Click ? whenever you want to replay this tour.",
+        L"When everything looks right, build your standalone single-EXE installer with built-in uninstaller."};
+
+    // 4. Compute tooltip card position and curved dashed pointer arrow (- - ->)
+    const float cardW = 352.f, cardH = 178.f;
+    float holeCx = (hole.left + hole.right) * 0.5f, holeCy = (hole.top + hole.bottom) * 0.5f;
+    D2D1_RECT_F card{};
+    D2D1_POINT_2F aStart{}, aCtrl{}, aTip{};
+
+    if (tourStep_ == 3) {
+        // Target is Preview (right) -> place card over the left sidebar, arrow points right
+        float cx = std::max(26.f, hole.left - 78.f - cardW);
+        float cy = std::max(captionHeight_ + 28.f, std::min(h - cardH - 28.f, holeCy - cardH * 0.5f));
+        card = Rect(cx, cy, cardW, cardH);
+        aStart = D2D1::Point2F(card.right + 4.f, (card.top + card.bottom) * 0.5f);
+        aTip   = D2D1::Point2F(hole.left - 9.f, holeCy);
+        aCtrl  = D2D1::Point2F((aStart.x + aTip.x) * 0.5f, (aStart.y + aTip.y) * 0.5f - 28.f);
+    } else if (tourStep_ == 4) {
+        // Target is Top-Right tools -> place card below-left, arrow curves upward
+        float cx = std::max(26.f, std::min(w - cardW - 36.f, holeCx - cardW * 0.65f));
+        float cy = hole.bottom + 72.f;
+        card = Rect(cx, cy, cardW, cardH);
+        aStart = D2D1::Point2F(std::min(card.right - 36.f, holeCx - 30.f), card.top - 4.f);
+        aTip   = D2D1::Point2F(holeCx, hole.bottom + 9.f);
+        aCtrl  = D2D1::Point2F(aStart.x - 16.f, (aStart.y + aTip.y) * 0.5f);
+    } else {
+        // Target is on Left sidebar -> place card to the right, arrow points left
+        float cx = std::min(w - cardW - 28.f, hole.right + 78.f);
+        float cy = std::max(captionHeight_ + 28.f, std::min(h - cardH - 28.f, holeCy - cardH * 0.5f));
+        card = Rect(cx, cy, cardW, cardH);
+        aStart = D2D1::Point2F(card.left - 4.f, (card.top + card.bottom) * 0.5f);
+        aTip   = D2D1::Point2F(hole.right + 9.f, std::max(hole.top + 14.f, std::min(hole.bottom - 14.f, holeCy)));
+        float arch = (tourStep_ == 5) ? 26.f : -26.f;
+        aCtrl  = D2D1::Point2F((aStart.x + aTip.x) * 0.5f, (aStart.y + aTip.y) * 0.5f + arch);
+    }
+
+    // Draw animated marching dashed arrow (- - ->)
+    g.DashedArrow(aStart, aCtrl, aTip, WithAlpha(pal_.accent, 0.95f * fade), 2.2f, -tourTime_ * 4.5f);
+
+    // 5. Floating Noir Atelier tooltip card
+    g.Shadow(card, 12.f, 22.f, 1.f * fade);
+    g.FillRound(card, 12.f, WithAlpha(Rgb(0x14161D), fade));
+    g.RadialGlow(card.left + 40.f, card.top, 160.f, 90.f, WithAlpha(pal_.accent, 0.12f * fade));
+    g.StrokeRound(card, 12.f, WithAlpha(pal_.accent, 0.65f * fade), 1.2f);
+
+    // Eyebrow step counter + close button + title
+    TextStyle eb; eb.size = 10.5f; eb.weight = DWRITE_FONT_WEIGHT_SEMI_BOLD;
+    std::wstring stepBadge = std::wstring(T(lang_, L"HIZLI REHBER  ·  ", L"QUICK TOUR  ·  ")) +
+                             std::to_wstring(tourStep_ + 1) + L" / " + std::to_wstring(kTourSteps);
+    g.Text(stepBadge, D2D1::RectF(card.left + 20, card.top + 16, card.right - 44, card.top + 32), WithAlpha(pal_.accent, fade), eb);
+    {
+        D2D1_RECT_F xBtn = Rect(card.right - 34, card.top + 12, 22, 22);
+        zones_.push_back({xBtn, ID_TOUR_SKIP, true});
+        float xh = Hover(ID_TOUR_SKIP);
+        if (xh > 0.01f) g.FillRound(xBtn, 5, WithAlpha(pal_.text, 0.08f * xh));
+        TextStyle xt; xt.size = 13.f; xt.align = TextAlign::Center;
+        g.Text(L"×", xBtn, WithAlpha(pal_.text2, (0.7f + 0.3f * xh) * fade), xt);
+    }
+
+    TextStyle tt; tt.size = 16.f; tt.weight = DWRITE_FONT_WEIGHT_SEMI_BOLD; tt.display = true;
+    g.Text(T(lang_, titlesTr[tourStep_], titlesEn[tourStep_]),
+           D2D1::RectF(card.left + 20, card.top + 34, card.right - 20, card.top + 58), WithAlpha(pal_.text, fade), tt);
+
+    TextStyle bd; bd.size = 12.5f; bd.wrap = true; bd.valign = ParaAlign::Top; bd.ellipsis = false;
+    g.Text(T(lang_, bodiesTr[tourStep_], bodiesEn[tourStep_]),
+           D2D1::RectF(card.left + 20, card.top + 62, card.right - 20, card.bottom - 52), WithAlpha(pal_.text2, fade), bd);
+
+    // Step progress dots
+    float dotY = card.bottom - 28.f;
+    for (int i = 0; i < kTourSteps; ++i) {
+        float dx = card.left + 24.f + i * 11.f;
+        bool cur = (i == tourStep_);
+        g.FillCircle(dx, dotY, cur ? 3.5f : 2.2f, cur ? WithAlpha(pal_.accent, fade) : WithAlpha(pal_.text2, 0.35f * fade));
+    }
+
+    // Tour action buttons: Skip / Back / Next (or Finish)
+    float by = card.bottom - 44.f, bh = 30.f;
+    bool isLast = (tourStep_ == kTourSteps - 1);
+    Button(g, ID_TOUR_NEXT, Rect(card.right - 18 - 84, by, 84, bh),
+           isLast ? T(lang_, L"Bitir", L"Done") : T(lang_, L"İleri", L"Next"), true);
+    if (tourStep_ > 0)
+        Button(g, ID_TOUR_BACK, Rect(card.right - 18 - 84 - 8 - 68, by, 68, bh), T(lang_, L"Geri", L"Back"), false);
+    else
+        Button(g, ID_TOUR_SKIP, Rect(card.right - 18 - 84 - 8 - 68, by, 68, bh), T(lang_, L"Atla", L"Skip"), false);
+}
+
 // ========================================================================= animation & events
 bool StudioWindow::OnAnimate(float dt) {
     bool more = tabAnim_.Step(dt, 13.f);
     for (auto& kv : hover_) more |= kv.second.Step(dt, 16.f);
     for (auto& kv : toggleAnim_) more |= kv.second.Step(dt, 18.f);
     more |= preview_.Animate(dt);
+
+    if (tourActive_) {
+        tourTime_ += dt;
+        tourL_.Step(dt, 11.f); tourT_.Step(dt, 11.f); tourR_.Step(dt, 11.f); tourB_.Step(dt, 11.f);
+        tourRad_.Step(dt, 11.f); tourFade_.Step(dt, 10.f);
+        more = true;
+    }
 
     if (previewSimulating_) {
         static const wchar_t* fake[] = {L"bin\\app.exe", L"bin\\engine.dll", L"assets\\ui.pak", L"assets\\audio.pak", L"data\\config.json", L"docs\\readme.txt"};
@@ -1230,7 +1439,7 @@ void StudioWindow::OnMouseMove(float x, float y) {
         redraw = true;
     }
     float px, py;
-    if (ToPreview(x, y, px, py)) redraw |= preview_.MouseMove(px, py);
+    if (!tourActive_ && ToPreview(x, y, px, py)) redraw |= preview_.MouseMove(px, py);
     else redraw |= preview_.MouseMove(-1000, -1000);
     if (redraw) RequestAnimation();
 }
@@ -1267,7 +1476,7 @@ void StudioWindow::OnMouseDown(float x, float y) {
         return;
     }
     float px, py;
-    if (ToPreview(x, y, px, py)) preview_.MouseDown(px, py);
+    if (!tourActive_ && ToPreview(x, y, px, py)) preview_.MouseDown(px, py);
 }
 
 void StudioWindow::OnMouseUp(float x, float y) {
@@ -1278,10 +1487,11 @@ void StudioWindow::OnMouseUp(float x, float y) {
     if (hit && hit == pressed_) Click(hit);
     pressed_ = 0;
     float px, py;
-    if (ToPreview(x, y, px, py)) PreviewAction(preview_.MouseUp(px, py));
+    if (!tourActive_ && ToPreview(x, y, px, py)) PreviewAction(preview_.MouseUp(px, py));
 }
 
 void StudioWindow::OnMouseWheel(float x, float y, float d) {
+    if (tourActive_) return;
     if (Contains(sidebarVp_, x, y) && scrollMax_ > 0) {
         float before = scrollY_;
         scrollY_ = std::max(0.f, std::min(scrollMax_, scrollY_ - d * 48.f));
@@ -1301,7 +1511,7 @@ void StudioWindow::OnDpiChanged(float scale) {
 }
 
 bool StudioWindow::IsCaptionArea(float x, float y) {
-    return y < captionHeight_ && !Contains(captionLangBar_, x, y) && !Contains(captionScaleBar_, x, y);
+    return y < captionHeight_ && !Contains(captionLangBar_, x, y) && !Contains(captionScaleBar_, x, y) && !Contains(captionHelpBtn_, x, y);
 }
 
 bool StudioWindow::IsHandCursor(float x, float y) const {
@@ -1309,7 +1519,7 @@ bool StudioWindow::IsHandCursor(float x, float y) const {
         if (z.enabled && z.id && !(z.id >= kFocusZoneBase && z.id < kFocusZoneBase + ED_COUNT) && Contains(z.r, x, y))
             return true;
     float px, py;
-    if (ToPreview(x, y, px, py)) return preview_.IsInteractive(px, py);
+    if (!tourActive_ && ToPreview(x, y, px, py)) return preview_.IsInteractive(px, py);
     return false;
 }
 
@@ -1318,6 +1528,31 @@ LRESULT StudioWindow::OnMessage(UINT msg, WPARAM wp, LPARAM lp, bool& handled) {
         ShowBuildReportDialog();
         handled = true;
         return 0;
+    }
+    if (msg == kMsgFirstRunPrompt) {
+        if (!settings_.tutorialSeen) {
+            settings_.tutorialSeen = true;
+            SaveStudioSettings(settings_);
+            bool want = ShowStudioMessage(
+                hwnd_, lang_, DialogKind::Question,
+                T(lang_, L"OBELISK'e Hoş Geldiniz", L"Welcome to OBELISK"),
+                T(lang_, L"Uygulamayı ilk kez açıyorsunuz. Hızlı ve görsel bir rehber turu ile arayüzü tanımak ister misiniz?",
+                         L"First time here? Would you like a quick visual tour of the workspace?"),
+                true, settings_.uiScale);
+            if (want) StartTutorial();
+        }
+        handled = true;
+        return 0;
+    }
+    if (tourActive_ && msg == WM_KEYDOWN) {
+        if (wp == VK_ESCAPE) { StopTutorial(); handled = true; return 0; }
+        if (wp == VK_RIGHT || wp == VK_RETURN || wp == VK_SPACE) {
+            if (tourStep_ + 1 < kTourSteps) SetTourStep(tourStep_ + 1);
+            else StopTutorial();
+            handled = true;
+            return 0;
+        }
+        if (wp == VK_LEFT && tourStep_ > 0) { SetTourStep(tourStep_ - 1); handled = true; return 0; }
     }
     if (msg == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
         if (wp == 'S') { SaveProject(false); handled = true; return 0; }
@@ -1404,6 +1639,10 @@ void StudioWindow::StepUiScale(int delta) {
 }
 
 void StudioWindow::Click(int id) {
+    if (id == ID_TOUR_HELP) { if (tourActive_) StopTutorial(); else StartTutorial(); return; }
+    if (id == ID_TOUR_SKIP) { StopTutorial(); return; }
+    if (id == ID_TOUR_BACK) { if (tourStep_ > 0) SetTourStep(tourStep_ - 1); return; }
+    if (id == ID_TOUR_NEXT) { if (tourStep_ + 1 < kTourSteps) SetTourStep(tourStep_ + 1); else StopTutorial(); return; }
     if (id == ID_SCALE_DOWN) { StepUiScale(-1); return; }
     if (id == ID_SCALE_RESET) { StepUiScale(0); return; }
     if (id == ID_SCALE_UP) { StepUiScale(+1); return; }

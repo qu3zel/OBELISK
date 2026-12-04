@@ -1,93 +1,40 @@
 # OBELISK
 
-**Dual-Mode, Single-EXE, Zero-Dependency Native Windows Setup Builder & Installer**
-*(Çift Modlu, Tek EXE, Sıfır Dış Bağımlılıklı Native Windows Kurulum Sihirbazı Oluşturucu)*
+Lightweight native Windows setup builder and installer in a single executable.
 
----
+![OBELISK Preview](docs/preview.png)
 
-## Overview / Genel Bakış
+## Features
 
-**OBELISK** compiles into a single ~980 KB native `.exe` (`C++17` + `Win32` + `Direct2D` + `DirectWrite` + `WIC` + `DWM`) with **zero external runtimes** — no Electron, WebView2, Qt, .NET, or third-party DLLs.
+- **Single portable `.exe`** — builds standalone installers with zero external runtimes or DLLs.
+- **Live interactive preview** — test themes, layouts, and every wizard step as you design.
+- **Themes & layouts** — 5 built-in themes, 3 layouts (*Split-Sidebar*, *Hero-Banner*, *Minimal-Card*), custom colors with an HSV picker, logos, background images, and backdrop effects.
+- **Built-in compression & uninstaller** — compresses your files with CRC32 verification, creates optional Desktop/Start Menu shortcuts, and registers a clean uninstaller.
+- **Bilingual & scalable UI** — English and Turkish (`AUTO | TR | EN`) with adjustable `80%–130%` UI scaling and a first-run quick tour.
 
-The same executable operates as both:
-1. **Builder Studio** — when no `OBLK0001` footer is present at EOF, launches the **Noir Atelier** interactive setup designer with a real-time Live Preview.
-2. **Generated Setup & Uninstaller** — when packaged, the stub replicates itself, updates PE icon resources (`RT_GROUP_ICON` / `RT_ICON`) *before* appending the compressed `ObeliskArchive` (`ntdll` `LZNT1`), embedded image assets (`IWICStream` from RAM), UTF-8 JSON manifest, and 40-byte `ObeliskFooter`.
+## Download
 
----
+Grab the latest `OBELISK.exe` from [Releases](https://github.com/qu3zel/OBELISK/releases/latest).
 
-## Key Features / Özellikler
+## Build from Source
 
-- **Self-Replicating Single-EXE Architecture:** 40-byte `ObeliskFooter` (`OBLK0001`), PE-safe `UpdateResourceW` icon replacement prior to overlay write, and compact archive-free `uninstall.exe` generation.
-- **Zero-Library Compression Engine:** Dynamic `ntdll.dll` `RtlCompressBuffer` / `RtlDecompressBuffer` (`LZNT1 | MAXIMUM`) in 1 MiB streaming chunks, zero-block elision, IEEE CRC32 integrity verification, and worker-thread progress reporting.
-- **Hardware-Accelerated Custom UI:** Frameless DWM rounded window (`DWMWCP_ROUND`), custom Direct2D controls, themed HSV Color Picker, themed modal dialogs, and borderless native `EDIT` inputs with brushed-brass focus glow.
-- **Full Theme & Layout Customization:**
-  - **5 Presets:** *Noir Atelier*, *Frost Glass*, *Obsidian Crimson*, *Emerald Vault*, *Brutalist Mono*
-  - **3 Layouts:** *Split-Sidebar*, *Hero-Banner*, *Minimal-Card*
-  - **5 Procedural Backdrop Effects:** *None*, *Ambient Glow*, *Dot Grid*, *Aurora* (animated), *Geometric Mesh* + intensity slider
-  - **3 Progress Bar Styles:** *Slim Line*, *Glow Fill*, *Segmented* + corner radius (`0–20 px`) & image vignette sliders
-- **Bilingual (TR / EN) + Adjustable UI Scale:** Automatic system UI language detection (`GetUserDefaultUILanguage`) + instant `AUTO | TR | EN` & `80%–130%` UI scale controls in Studio, plus configurable installer language.
-- **Complete Windows Integration:** `IFileDialog` folder picker, `GetDiskFreeSpaceExW` check, `IShellLinkW` Desktop & Start Menu `.lnk` shortcuts, `HKCU\...\Uninstall` registration, transactional rollback on cancel/error, silent CLI (`--silent --dir=...`), and 2-stage self-deleting uninstaller (`--uninstall`).
-
----
-
-## Project Structure / Proje Yapısı
-
-```text
-OBELISK/
-├── src/
-│   ├── main.cpp                   # Mode detection (Studio / Installer / Uninstall / Silent / Self-Test)
-│   ├── core/
-│   │   ├── common.h               # UTF-8/UTF-16 helpers, RAII FileHandle, path utilities
-│   │   ├── compressor.h/.cpp      # ntdll LZNT1 streaming archiver & IEEE CRC32
-│   │   ├── manifest.h/.cpp        # Dependency-free JSON parser/serializer & ProjectConfig
-│   │   ├── packager.h/.cpp        # Self-replicating stub, PE icon updater, overlay reader/writer
-│   │   ├── shell_ops.h/.cpp       # IFileDialog, IShellLinkW, disk space, Uninstall registry & log
-│   │   ├── install_engine.h/.cpp  # Transactional install, rollback & 2-stage self-deleting uninstall
-│   │   ├── i18n.h                 # Bilingual TR/EN strings & persisted Studio settings
-│   │   └── selftest.h/.cpp        # 30-check automated end-to-end verification suite
-│   └── ui/
-│       ├── d2d_renderer.h/.cpp    # Direct2D / DirectWrite / WIC engine & frameless DWM window base
-│       ├── themed_dialogs.h/.cpp  # Theme-matched modal message/confirm dialogs & HSV color picker
-│       ├── studio_window.h/.cpp   # Noir Atelier Builder Studio + Live Interactive Preview
-│       └── installer_window.h/.cpp# Generated setup wizard renderer & worker-thread host
-├── res/
-│   ├── obelisk.ico                # Multi-resolution (16–256 px) application icon
-│   ├── app.manifest               # PerMonitorV2 DPI & Common Controls v6 manifest
-│   ├── app.rc                     # MSVC resource script
-│   └── icon.rc                    # MinGW resource script
-├── build.bat                      # Single-command build script (MSVC cl.exe or MinGW-w64 g++)
-└── CMakeLists.txt                 # CMake 3.16+ build configuration
-```
-
----
-
-## Building & Self-Test / Derleme ve Doğrulama
-
-### Single-Command Build (`build.bat`)
-Works out of the box with either **MSVC** (*Developer Command Prompt*) or **MinGW-w64 `g++`**:
+Requires **MSVC** (*Developer Command Prompt*) or **MinGW-w64 `g++`** on Windows:
 
 ```bat
-:: Build Release binary -> build\OBELISK.exe
 build.bat
-
-:: Build + run automated 30-point end-to-end self-test
-build.bat test
 ```
 
-### CMake
+Or with CMake:
+
 ```bat
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
----
+## CLI Usage
 
-## Command-Line Arguments / Komut Satırı Parametreleri
-
-| Executable | Arguments | Description |
-|---|---|---|
-| `OBELISK.exe` | `[project.obelisk]` | Opens Builder Studio (optionally loading a `.obelisk` project) |
-| `OBELISK.exe` | `--selftest [outDir]` | Runs the 30-point automated packaging, CRC32, silent install & uninstall test suite |
-| `<Setup>.exe` | *(none)* | Launches the interactive custom-themed installation wizard |
-| `<Setup>.exe` | `--silent [--dir="C:\Path"] [--no-shortcuts]` | Performs unattended silent installation |
-| `uninstall.exe` | `--uninstall [--silent]` | Removes installed files, shortcuts, empty folders, and registry entries |
+| Command | Action |
+|---|---|
+| `OBELISK.exe [project.obelisk]` | Open Builder Studio (optionally load a saved project) |
+| `Setup.exe --silent --dir="C:\Path"` | Unattended silent install (add `--no-shortcuts` to skip shortcuts) |
+| `uninstall.exe --uninstall [--silent]` | Uninstall files, shortcuts, and registry entry |

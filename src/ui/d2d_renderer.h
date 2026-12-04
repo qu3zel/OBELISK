@@ -128,6 +128,8 @@ public:
     void Shadow(const D2D1_RECT_F& r, float radius, float spread, float strength);
     void Polyline(const D2D1_POINT_2F* pts, int count, D2D1_COLOR_F c, float width);
     void FillPolygon(const D2D1_POINT_2F* pts, int count, D2D1_COLOR_F c);
+    void SpotlightScrim(const D2D1_RECT_F& fullRect, const D2D1_RECT_F& holeRect, float holeRadius, D2D1_COLOR_F scrimColor);
+    void DashedArrow(D2D1_POINT_2F start, D2D1_POINT_2F ctrl, D2D1_POINT_2F tip, D2D1_COLOR_F c, float width, float dashOffset);
     void Text(const std::wstring& s, const D2D1_RECT_F& r, D2D1_COLOR_F c, const TextStyle& st);
     D2D1_SIZE_F Measure(const std::wstring& s, const TextStyle& st, float maxWidth = 10000.f);
     void DrawImageCover(Image& img, const D2D1_RECT_F& r, float opacity, float radius = 0);

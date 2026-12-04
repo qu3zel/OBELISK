@@ -301,6 +301,57 @@ void Graphics::FillPolygon(const D2D1_POINT_2F* pts, int count, D2D1_COLOR_F c) 
     rt_->FillGeometry(geo.Get(), Brush(c));
 }
 
+void Graphics::SpotlightScrim(const D2D1_RECT_F& fullRect, const D2D1_RECT_F& holeRect, float holeRadius, D2D1_COLOR_F scrimColor) {
+    Com<ID2D1RectangleGeometry> outer;
+    Com<ID2D1RoundedRectangleGeometry> hole;
+    Com<ID2D1PathGeometry> combined;
+    Com<ID2D1GeometrySink> sink;
+    if (FAILED(g_d2d->CreateRectangleGeometry(fullRect, outer.Put()))) return;
+    if (FAILED(g_d2d->CreateRoundedRectangleGeometry(D2D1::RoundedRect(holeRect, holeRadius, holeRadius), hole.Put()))) return;
+    if (FAILED(g_d2d->CreatePathGeometry(combined.Put()))) return;
+    if (FAILED(combined->Open(sink.Put()))) return;
+    if (SUCCEEDED(outer->CombineWithGeometry(hole.Get(), D2D1_COMBINE_MODE_EXCLUDE, nullptr, sink.Get()))) {
+        sink->Close();
+        rt_->FillGeometry(combined.Get(), Brush(scrimColor));
+    }
+}
+
+void Graphics::DashedArrow(D2D1_POINT_2F start, D2D1_POINT_2F ctrl, D2D1_POINT_2F tip, D2D1_COLOR_F c, float width, float dashOffset) {
+    float tx = tip.x - ctrl.x, ty = tip.y - ctrl.y;
+    float len = std::hypot(tx, ty);
+    if (len < 1.f) { tx = tip.x - start.x; ty = tip.y - start.y; len = std::max(1.f, std::hypot(tx, ty)); }
+    tx /= len; ty /= len;
+    // Stop shaft slightly behind the arrowhead base so dashes don't poke past the tip.
+    D2D1_POINT_2F shaftEnd = D2D1::Point2F(tip.x - tx * 10.f, tip.y - ty * 10.f);
+
+    Com<ID2D1PathGeometry> geo;
+    Com<ID2D1GeometrySink> sink;
+    if (SUCCEEDED(g_d2d->CreatePathGeometry(geo.Put())) && SUCCEEDED(geo->Open(sink.Put()))) {
+        sink->BeginFigure(start, D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(ctrl, shaftEnd));
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        sink->Close();
+
+        const float dashes[2] = {4.2f, 3.2f};
+        D2D1_STROKE_STYLE_PROPERTIES sp = D2D1::StrokeStyleProperties(
+            D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+            D2D1_LINE_JOIN_ROUND, 10.f, D2D1_DASH_STYLE_CUSTOM, dashOffset);
+        Com<ID2D1StrokeStyle> style;
+        if (SUCCEEDED(g_d2d->CreateStrokeStyle(sp, dashes, 2, style.Put())))
+            rt_->DrawGeometry(geo.Get(), Brush(c), width, style.Get());
+    }
+
+    // Crisp filled arrowhead aligned to the tangent at `tip`
+    float px = -ty, py = tx;
+    const float headLen = 11.5f, headHalf = 5.2f;
+    D2D1_POINT_2F head[3] = {
+        tip,
+        D2D1::Point2F(tip.x - tx * headLen + px * headHalf, tip.y - ty * headLen + py * headHalf),
+        D2D1::Point2F(tip.x - tx * headLen - px * headHalf, tip.y - ty * headLen - py * headHalf)
+    };
+    FillPolygon(head, 3, c);
+}
+
 void DrawObeliskLogo(Graphics& g, const D2D1_RECT_F& r, const Palette& pal, bool framed) {
     float side = std::min(RW(r), RH(r));
     float cx = (r.left + r.right) * 0.5f, cy = (r.top + r.bottom) * 0.5f;
