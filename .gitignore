@@ -1,0 +1,29 @@
+# Build outputs
+build/
+out/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.ninja
+.ninja_*
+
+# Compiled binaries & artifacts
+*.obj
+*.o
+*.res
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.a
+*.exe
+!res/*.ico
+
+# Editor / OS files
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

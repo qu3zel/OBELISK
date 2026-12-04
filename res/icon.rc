@@ -1,0 +1,3 @@
+// OBELISK application icon resource (used by MinGW; MSVC uses app.rc which also includes app.manifest).
+LANGUAGE 0, 0
+1 ICON "obelisk.ico"

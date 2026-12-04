@@ -1,0 +1,4 @@
+// OBELISK resources: application manifest (PerMonitorV2 DPI, Common Controls v6, asInvoker) + icon.
+LANGUAGE 0, 0
+1 24 "app.manifest"
+1 ICON "obelisk.ico"
