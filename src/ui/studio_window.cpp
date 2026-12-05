@@ -123,7 +123,10 @@ void StudioWindow::RecreateEditFont(float scale) {
     editFont_ = CreateFontW(-(int)std::lround(12.5f * scale), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
     for (int i = 0; i < ED_COUNT; ++i)
-        if (edits_[i]) SendMessageW(edits_[i], WM_SETFONT, (WPARAM)editFont_, TRUE);
+        if (edits_[i]) {
+            SendMessageW(edits_[i], WM_SETFONT, (WPARAM)editFont_, TRUE);
+            SendMessageW(edits_[i], EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+        }
 }
 
 void StudioWindow::UpdateEditPlaceholders() {
@@ -140,7 +143,7 @@ void StudioWindow::CreateEdits() {
         bool multi = (i == ED_LICENSE);
         editMultiline_[i] = multi;
         DWORD style = WS_CHILD | WS_TABSTOP | (multi ? (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) : ES_AUTOHSCROLL);
-        edits_[i] = CreateWindowExW(0, L"EDIT", L"", style, 0, 0, 10, 10, hwnd_, (HMENU)(kEditBaseId + i), inst, nullptr);
+        edits_[i] = CreateWindowExW(0, L"EDIT", L"", style, 0, 0, multi ? 360 : 200, multi ? 106 : 20, hwnd_, (HMENU)(kEditBaseId + i), inst, nullptr);
         SendMessageW(edits_[i], WM_SETFONT, (WPARAM)editFont_, TRUE);
         SendMessageW(edits_[i], EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
         if (i >= ED_HEX_BG && i <= ED_HEX_TEXT) SendMessageW(edits_[i], EM_SETLIMITTEXT, 7, 0);
@@ -410,8 +413,18 @@ void StudioWindow::EditBox(Graphics& g, EditSlot slot, const D2D1_RECT_F& box, c
         zones_.push_back({box, kFocusZoneBase + (int)slot, true});
     }
     if (!fits || !lastEditVis_[slot] || tabAnim_.value <= 0.96f || tourActive_) {
-        TextStyle ts; ts.size = 12.2f; ts.wrap = multiline; ts.valign = multiline ? ParaAlign::Top : ParaAlign::Middle;
-        D2D1_RECT_F ir = multiline ? Inset(box, 10, 8) : Inset(box, 10, 0);
+        // Match the native Win32 EDIT font (classic Segoe UI at exact rounded pixel height) and inner rect
+        // so text never jumps in size or position when the native EDIT appears after tab animation settles.
+        float s = Scale();
+        TextStyle ts;
+        ts.size = (float)std::lround(12.5f * s) / s;
+        ts.classicSegoe = true;
+        ts.wrap = multiline;
+        ts.ellipsis = !multiline;
+        ts.valign = multiline ? ParaAlign::Top : ParaAlign::Middle;
+        D2D1_RECT_F ir = multiline
+            ? D2D1::RectF(box.left + 8.f, box.top + 6.f, box.right - 6.f, box.bottom - 6.f)
+            : D2D1::RectF(box.left + 9.f, box.top, box.right - 9.f, box.bottom);
         g.PushClip(ir);
         g.Text(fallbackText, ir, pal_.text, ts);
         g.PopClip();

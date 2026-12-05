@@ -73,7 +73,8 @@ struct TextStyle {
     ParaAlign valign = ParaAlign::Middle;
     bool wrap = false;
     bool ellipsis = true;
-    bool display = false;   // use the "Display" optical family for large titles
+    bool display = false;       // use the "Display" optical family for large titles
+    bool classicSegoe = false;  // match Win32 GDI EDIT's classic Segoe UI metrics
 };
 
 // Decoded image kept device-independent (IWICBitmap) and lazily uploaded per render target.

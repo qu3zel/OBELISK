@@ -656,7 +656,10 @@ void InstallerWindow::OnDpiChanged(float scale) {
     if (editFont_) DeleteObject(editFont_);
     editFont_ = CreateFontW(-(int)std::lround(13.f * scale), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-    if (edit_) SendMessageW(edit_, WM_SETFONT, (WPARAM)editFont_, TRUE);
+    if (edit_) {
+        SendMessageW(edit_, WM_SETFONT, (WPARAM)editFont_, TRUE);
+        SendMessageW(edit_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+    }
     lastEditPx_ = {0, 0, 0, 0};
     SyncEdit();
 }

@@ -177,12 +177,14 @@ ID2D1SolidColorBrush* Graphics::Brush(D2D1_COLOR_F c) {
 }
 
 IDWriteTextFormat* Graphics::Format(const TextStyle& st) {
-    uint64_t key = (uint64_t)(st.size * 4.f) | ((uint64_t)st.weight << 16) | ((uint64_t)st.align << 28) |
-                   ((uint64_t)st.valign << 31) | ((uint64_t)st.wrap << 34) | ((uint64_t)st.ellipsis << 35) | ((uint64_t)st.display << 36);
+    uint64_t key = (uint64_t)std::lround(st.size * 16.f) | ((uint64_t)st.weight << 16) | ((uint64_t)st.align << 28) |
+                   ((uint64_t)st.valign << 31) | ((uint64_t)st.wrap << 34) | ((uint64_t)st.ellipsis << 35) |
+                   ((uint64_t)st.display << 36) | ((uint64_t)st.classicSegoe << 37);
     auto it = formats_.find(key);
     if (it != formats_.end()) return it->second.Get();
     Com<IDWriteTextFormat> f;
-    g_dw->CreateTextFormat(FontFamily(st.display), nullptr, st.weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+    const wchar_t* family = st.classicSegoe ? L"Segoe UI" : FontFamily(st.display);
+    g_dw->CreateTextFormat(family, nullptr, st.weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                            st.size, L"tr-tr", f.Put());
     if (!f) return nullptr;
     f->SetTextAlignment(st.align == TextAlign::Center ? DWRITE_TEXT_ALIGNMENT_CENTER
