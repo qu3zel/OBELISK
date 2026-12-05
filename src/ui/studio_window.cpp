@@ -108,7 +108,9 @@ bool StudioWindow::Init(const std::wstring& projectToOpen) {
     RecalcSources();
     PopulateEditsFromConfig();
     ApplyConfigToPreview(true);
+    MarkClean();
     tabAnim_.Set((float)tab_);
+    DragAcceptFiles(hwnd_, TRUE);
 
     ShowWindow(hwnd_, SW_SHOW);
     UpdateWindow(hwnd_);
@@ -339,6 +341,7 @@ void StudioWindow::ApplyConfigToPreview(bool reloadImages) {
         else preview_.Background().LoadFromFile(cfg_.backgroundPath);
     }
     if (cfg_.theme.bgEffect == BgEffect::Aurora) RequestAnimation();
+    dirty_ = IsDirty();
     Invalidate();
 }
 
@@ -495,6 +498,7 @@ void StudioWindow::ToggleRow(Graphics& g, int id, const D2D1_RECT_F& row, const 
 void StudioWindow::OnPaint(Graphics& g, float w, float h) {
     zones_.clear();
     for (int i = 0; i < ED_COUNT; ++i) editWanted_[i] = false;
+    iconCardRect_ = logoCardRect_ = bgCardRect_ = D2D1::RectF(0, 0, 0, 0);
 
     g.Clear(pal_.bg);
 
@@ -513,7 +517,8 @@ void StudioWindow::OnPaint(Graphics& g, float w, float h) {
     tourRectTopTools_ = D2D1::RectF(captionHelpBtn_.left - 6.f, 4.f, captionLangBar_.right + 6.f, captionHeight_ - 4.f);
 
     // Center project title (clamped cleanly between left brand and right utility cluster)
-    std::wstring proj = projectPath_.empty() ? T(lang_, L"Yeni Proje", L"Untitled Project") : PathFileName(projectPath_);
+    std::wstring proj = (dirty_ ? L"• " : L"") +
+                        (projectPath_.empty() ? T(lang_, L"Yeni Proje", L"Untitled Project") : PathFileName(projectPath_));
     TextStyle pc = sub; pc.align = TextAlign::Center;
     if (captionHelpBtn_.left > 320.f)
         g.Text(proj + L"  ·  " + (cfg_.appName.empty() ? T(lang_, L"Adsız Uygulama", L"Unnamed App") : cfg_.appName),
@@ -743,8 +748,9 @@ float StudioWindow::PaintTabGeneral(Graphics& g, D2D1_RECT_F r, float y) {
     g.FillRound(listBox, 8, pal_.bg);
     g.StrokeRound(listBox, 8, pal_.border, 1.f);
     if (cfg_.sources.empty()) {
-        TextStyle emp; emp.size = 12.f; emp.align = TextAlign::Center;
-        g.Text(T(lang_, L"Henüz kaynak eklenmedi. Klasör veya dosya ekleyin.", L"No sources added yet. Add a folder or files."), listBox, pal_.text2, emp);
+        TextStyle emp; emp.size = 11.5f; emp.align = TextAlign::Center;
+        g.Text(T(lang_, L"Henüz kaynak eklenmedi. Klasör/dosya ekleyin veya sürükleyip bırakın.",
+                        L"No sources added yet. Add or drag & drop folders/files."), listBox, pal_.text2, emp);
     } else {
         float ry = listBox.top + 6;
         TextStyle nm; nm.size = 12.f; nm.weight = DWRITE_FONT_WEIGHT_SEMI_BOLD;
@@ -765,6 +771,7 @@ float StudioWindow::PaintTabGeneral(Graphics& g, D2D1_RECT_F r, float y) {
     SectionTitle(g, pal_, T(lang_, L"ÇIKTI EXE ÖZEL İKONU (.ICO)", L"CUSTOM OUTPUT EXE ICON (.ICO)"), r.left, y, W);
     y += 22;
     D2D1_RECT_F ic = Rect(r.left, y, W, 40);
+    iconCardRect_ = IntersectRectF(ic, sidebarVp_);
     g.FillRound(ic, 8, pal_.bg);
     g.StrokeRound(ic, 8, pal_.border, 1.f);
     Button(g, ID_PICK_ICON, Rect(ic.left + 6, ic.top + 5, 112, 30), T(lang_, L"İkon Seç…", L"Pick Icon…"), false);
@@ -934,8 +941,9 @@ float StudioWindow::PaintTabTheme(Graphics& g, D2D1_RECT_F r, float y) {
     // 6. Images & Vignette
     SectionTitle(g, pal_, T(lang_, L"GÖRSELLER & VİNYET", L"IMAGES & VIGNETTE"), r.left, y, W);
     y += 22;
-    auto imgCard = [&](int pickId, int clearId, const wchar_t* btnLabel, const std::wstring& path, Image& img) {
+    auto imgCard = [&](int pickId, int clearId, const wchar_t* btnLabel, const std::wstring& path, Image& img, D2D1_RECT_F& outHit) {
         D2D1_RECT_F card = Rect(r.left, y, W, 42);
+        outHit = IntersectRectF(card, sidebarVp_);
         g.FillRound(card, 8, pal_.bg);
         g.StrokeRound(card, 8, pal_.border, 1.f);
         Button(g, pickId, Rect(card.left + 6, card.top + 6, 114, 30), btnLabel, false);
@@ -953,8 +961,8 @@ float StudioWindow::PaintTabTheme(Graphics& g, D2D1_RECT_F r, float y) {
         if (has) SmallIconBtn(g, clearId, Rect(card.right - 29, card.top + 10, 22, 22), L"×", true);
         y += 48;
     };
-    imgCard(ID_PICK_LOGO, ID_CLEAR_LOGO, T(lang_, L"Logo Seç…", L"Pick Logo…"), cfg_.logoPath, preview_.Logo());
-    imgCard(ID_PICK_BG, ID_CLEAR_BG, T(lang_, L"Arka Plan…", L"Background…"), cfg_.backgroundPath, preview_.Background());
+    imgCard(ID_PICK_LOGO, ID_CLEAR_LOGO, T(lang_, L"Logo Seç…", L"Pick Logo…"), cfg_.logoPath, preview_.Logo(), logoCardRect_);
+    imgCard(ID_PICK_BG, ID_CLEAR_BG, T(lang_, L"Arka Plan…", L"Background…"), cfg_.backgroundPath, preview_.Background(), bgCardRect_);
 
     y += 4;
     Slider(g, ID_SLIDER_DIM, Rect(r.left, y, W, 42), cfg_.theme.backgroundDim,
@@ -993,13 +1001,14 @@ float StudioWindow::PaintTabSteps(Graphics& g, D2D1_RECT_F r, float y) {
 
     SectionTitle(g, pal_, T(lang_, L"KISAYOLLAR VE KURULUM DAVRANIŞI", L"SHORTCUTS & BEHAVIOR"), r.left, y, W);
     y += 22;
-    Item optItems[4] = {
+    Item optItems[5] = {
         {T(lang_, L"Masaüstü kısayolu (varsayılan)", L"Desktop shortcut (default)"), &cfg_.options.desktopShortcut, false},
         {T(lang_, L"Başlat menüsü kısayolu (varsayılan)", L"Start Menu shortcut (default)"), &cfg_.options.startMenuShortcut, false},
         {T(lang_, L"Kurulum bitince uygulamayı başlat", L"Launch app after install"), &cfg_.options.launchAfterInstall, false},
         {T(lang_, L"Program Ekle/Kaldır + uninstall.exe", L"Add/Remove Programs + uninstall.exe"), &cfg_.options.registerUninstall, false},
+        {T(lang_, L"Yönetici izni iste (UAC / Program Files)", L"Request Administrator (UAC / Program Files)"), &cfg_.options.requireAdmin, false},
     };
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         ToggleRow(g, ID_STEP0 + 6 + i, Rect(r.left, y, W, 34), optItems[i].label, *optItems[i].v, false);
         y += 36;
     }
@@ -1672,6 +1681,7 @@ void StudioWindow::Click(int id) {
         lang_ = ResolveLang(settings_.language);
         SaveStudioSettings(settings_);
         if (prev != lang_) {
+            bool wasClean = !IsDirty();
             if (cfg_.licenseText == DefaultLicenseText(prev)) {
                 cfg_.licenseText = DefaultLicenseText(lang_);
                 SetEditText(ED_LICENSE, ToCrLf(cfg_.licenseText));
@@ -1680,6 +1690,7 @@ void StudioWindow::Click(int id) {
                 cfg_.theme.preset = T(lang_, L"Özel", L"Custom");
             UpdateEditPlaceholders();
             ApplyConfigToPreview();
+            if (wasClean) MarkClean();
         }
     } else if (id >= ID_SETUP_LANG0 && id < ID_SETUP_LANG0 + 3) {
         const wchar_t* codes[3] = {L"auto", L"tr", L"en"};
@@ -1725,10 +1736,10 @@ void StudioWindow::Click(int id) {
     } else if (id >= ID_PALETTE_PICK0 && id < ID_PALETTE_PICK0 + 12) {
         if (activeColorSlot_ >= 0 && activeColorSlot_ < 4)
             ApplyCustomColor(activeColorSlot_, kSwatches[activeColorSlot_][id - ID_PALETTE_PICK0], true);
-    } else if (id >= ID_STEP0 && id < ID_STEP0 + 10) {
-        bool* vals[10] = {&cfg_.steps.welcome, &cfg_.steps.license, &cfg_.steps.directory, &cfg_.steps.components, &cfg_.steps.progress,
+    } else if (id >= ID_STEP0 && id < ID_STEP0 + 11) {
+        bool* vals[11] = {&cfg_.steps.welcome, &cfg_.steps.license, &cfg_.steps.directory, &cfg_.steps.components, &cfg_.steps.progress,
                           &cfg_.steps.finish, &cfg_.options.desktopShortcut, &cfg_.options.startMenuShortcut,
-                          &cfg_.options.launchAfterInstall, &cfg_.options.registerUninstall};
+                          &cfg_.options.launchAfterInstall, &cfg_.options.registerUninstall, &cfg_.options.requireAdmin};
         *vals[id - ID_STEP0] = !*vals[id - ID_STEP0];
         cfg_.steps.progress = true;
         ApplyConfigToPreview();
@@ -1757,11 +1768,13 @@ void StudioWindow::Click(int id) {
         case ID_PREVIEW_RESET: PreviewAction(WizardAction::Finish); return;
         case ID_DIR_LOCAL:
             cfg_.installDir = L"%LOCALAPPDATA%\\" + SanitizeName(cfg_.appName);
+            cfg_.options.requireAdmin = false;
             SetEditText(ED_INSTALL_DIR, cfg_.installDir);
             ApplyConfigToPreview();
             break;
         case ID_DIR_PROGFILES:
             cfg_.installDir = L"%ProgramFiles%\\" + SanitizeName(cfg_.appName);
+            cfg_.options.requireAdmin = true;
             SetEditText(ED_INSTALL_DIR, cfg_.installDir);
             ApplyConfigToPreview();
             break;
@@ -1802,10 +1815,13 @@ void StudioWindow::Click(int id) {
         case ID_PICK_ICON: {
             std::wstring f;
             if (PickOpenFile(hwnd_, {{T(lang_, L"İkon Dosyası", L"Icon File"), L"*.ico"}}, f,
-                             T(lang_, L"Özel .ico seçin", L"Select custom .ico"))) cfg_.iconPath = f;
+                             T(lang_, L"Özel .ico seçin", L"Select custom .ico"))) {
+                cfg_.iconPath = f;
+                dirty_ = IsDirty();
+            }
             break;
         }
-        case ID_CLEAR_ICON: cfg_.iconPath.clear(); break;
+        case ID_CLEAR_ICON: cfg_.iconPath.clear(); dirty_ = IsDirty(); break;
         case ID_PICK_LOGO: {
             std::wstring f;
             if (PickOpenFile(hwnd_, {{T(lang_, L"Görseller", L"Images"), L"*.png;*.jpg;*.jpeg;*.bmp"}}, f,
@@ -1827,19 +1843,10 @@ void StudioWindow::Click(int id) {
         case ID_SAVE: SaveProject(false); break;
         case ID_SAVE_AS: SaveProject(true); break;
         case ID_OPEN: {
-            std::wstring f, err;
+            std::wstring f;
             if (PickOpenFile(hwnd_, {{T(lang_, L"OBELISK Projesi", L"OBELISK Project"), L"*.obelisk"}}, f,
                              T(lang_, L"Proje Aç", L"Open Project"))) {
-                ProjectConfig c;
-                if (LoadProjectFile(f, c, err)) {
-                    cfg_ = c; projectPath_ = f;
-                    buildDone_ = false; buildOk_ = false;
-                    RecalcSources();
-                    PopulateEditsFromConfig();
-                    ApplyConfigToPreview(true);
-                } else {
-                    ShowStudioMessage(hwnd_, lang_, DialogKind::Error, L"OBELISK", err, false, settings_.uiScale);
-                }
+                OpenProjectPath(f);
             }
             break;
         }
@@ -1857,6 +1864,104 @@ void StudioWindow::Click(int id) {
     Invalidate();
 }
 
+void StudioWindow::MarkClean() {
+    savedSnapshot_ = ProjectToJson(cfg_, true).Dump(false);
+    dirty_ = false;
+}
+
+bool StudioWindow::IsDirty() const {
+    return ProjectToJson(cfg_, true).Dump(false) != savedSnapshot_;
+}
+
+bool StudioWindow::ConfirmDiscardDirty() {
+    if (!IsDirty()) return true;
+    return ShowStudioMessage(hwnd_, lang_, DialogKind::Question, L"OBELISK",
+                             T(lang_, L"Mevcut projedeki kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?",
+                                      L"Unsaved changes in the current project will be lost. Continue?"),
+                             true, settings_.uiScale);
+}
+
+void StudioWindow::OpenProjectPath(const std::wstring& path) {
+    if (!ConfirmDiscardDirty()) return;
+    ProjectConfig c;
+    std::wstring err;
+    if (LoadProjectFile(path, c, err)) {
+        cfg_ = c;
+        projectPath_ = path;
+        buildDone_ = false;
+        buildOk_ = false;
+        RecalcSources();
+        PopulateEditsFromConfig();
+        ApplyConfigToPreview(true);
+        MarkClean();
+        Invalidate();
+    } else {
+        ShowStudioMessage(hwnd_, lang_, DialogKind::Error, L"OBELISK", err, false, settings_.uiScale);
+    }
+}
+
+void StudioWindow::OnDropFiles(HDROP hDrop, float x, float y) {
+    if (building_ || tourActive_) return;
+    UINT count = DragQueryFileW(hDrop, 0xFFFFFFFF, nullptr, 0);
+    if (count == 0) return;
+    std::vector<std::wstring> paths;
+    paths.reserve(count);
+    for (UINT i = 0; i < count; ++i) {
+        UINT len = DragQueryFileW(hDrop, i, nullptr, 0);
+        if (len == 0) continue;
+        std::wstring p(len + 1, L'\0');
+        DragQueryFileW(hDrop, i, &p[0], len + 1);
+        p.resize(len);
+        paths.push_back(std::move(p));
+    }
+    if (paths.empty()) return;
+
+    auto extEq = [](const std::wstring& p, const wchar_t* ext) {
+        size_t n = wcslen(ext);
+        return p.size() > n && _wcsicmp(p.c_str() + p.size() - n, ext) == 0;
+    };
+    auto isImage = [&](const std::wstring& p) {
+        return extEq(p, L".png") || extEq(p, L".jpg") || extEq(p, L".jpeg") || extEq(p, L".bmp");
+    };
+
+    // 1. Single .obelisk project file -> open project from any tab
+    if (paths.size() == 1 && FileExists(paths[0]) && extEq(paths[0], L".obelisk")) {
+        OpenProjectPath(paths[0]);
+        return;
+    }
+
+    // 2. Theme tab + single image -> assign Background (on bg card) or Logo (elsewhere on Theme tab)
+    if (tab_ == TabTheme && paths.size() == 1 && FileExists(paths[0]) && isImage(paths[0])) {
+        if (Contains(bgCardRect_, x, y)) cfg_.backgroundPath = paths[0];
+        else cfg_.logoPath = paths[0];
+        ApplyConfigToPreview(true);
+        return;
+    }
+
+    // 3. General tab + single .ico dropped onto the Icon card -> assign custom EXE icon
+    if (tab_ == TabGeneral && paths.size() == 1 && FileExists(paths[0]) && extEq(paths[0], L".ico") &&
+        Contains(iconCardRect_, x, y)) {
+        cfg_.iconPath = paths[0];
+        dirty_ = IsDirty();
+        Invalidate();
+        return;
+    }
+
+    // 4. Otherwise add all dropped files/folders to package sources
+    bool added = false;
+    for (const auto& p : paths) {
+        if (!DirExists(p) && !FileExists(p)) continue;
+        if (FileExists(p) && extEq(p, L".obelisk")) continue;
+        bool dup = false;
+        for (const auto& s : cfg_.sources) if (_wcsicmp(s.c_str(), p.c_str()) == 0) { dup = true; break; }
+        if (!dup) { cfg_.sources.push_back(p); added = true; }
+    }
+    if (added) {
+        RecalcSources();
+        ApplyConfigToPreview();
+    }
+}
+
 void StudioWindow::SaveProject(bool saveAs) {
     std::wstring f = projectPath_;
     if (saveAs || f.empty()) {
@@ -1864,9 +1969,14 @@ void StudioWindow::SaveProject(bool saveAs) {
         if (!PickSaveFile(hwnd_, {{T(lang_, L"OBELISK Projesi", L"OBELISK Project"), L"*.obelisk"}}, def, L"obelisk", f,
                           T(lang_, L"Projeyi Kaydet", L"Save Project"))) return;
     }
-    if (SaveProjectFile(f, cfg_)) projectPath_ = f;
-    else ShowStudioMessage(hwnd_, lang_, DialogKind::Error, L"OBELISK",
-                           T(lang_, L"Proje dosyası kaydedilemedi.", L"Could not save project file."), false, settings_.uiScale);
+    if (SaveProjectFile(f, cfg_)) {
+        projectPath_ = f;
+        MarkClean();
+        Invalidate();
+    } else {
+        ShowStudioMessage(hwnd_, lang_, DialogKind::Error, L"OBELISK",
+                          T(lang_, L"Proje dosyası kaydedilemedi.", L"Could not save project file."), false, settings_.uiScale);
+    }
 }
 
 void StudioWindow::StartBuild() {
@@ -1918,6 +2028,13 @@ bool StudioWindow::OnCloseRequest() {
         }
         buildCancel_ = true;
         if (buildThread_.joinable()) buildThread_.join();
+        return true;
+    }
+    if (IsDirty()) {
+        return ShowStudioMessage(hwnd_, lang_, DialogKind::Question, L"OBELISK",
+                                 T(lang_, L"Kaydedilmemiş değişiklikler var. Kaydetmeden çıkmak istiyor musunuz?",
+                                          L"You have unsaved changes. Exit without saving?"),
+                                 true, settings_.uiScale);
     }
     return true;
 }

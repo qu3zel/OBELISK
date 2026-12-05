@@ -624,7 +624,7 @@ InstallerWindow::~InstallerWindow() {
     if (editBrush_) DeleteObject(editBrush_);
 }
 
-bool InstallerWindow::Init() {
+bool InstallerWindow::Init(const InstallerLaunchArgs& launch) {
     const ProjectConfig& cfg = setup_->config;
     lang_ = ResolveLang(cfg.language);
     HICON icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
@@ -634,21 +634,35 @@ bool InstallerWindow::Init() {
     if (const uint8_t* p = setup_->AssetData(cfg.logoAsset)) view_.SetLogo(p, (size_t)cfg.logoAsset.size);
     if (const uint8_t* p = setup_->AssetData(cfg.backgroundAsset)) view_.SetBackground(p, (size_t)cfg.backgroundAsset.size);
 
+    std::wstring initDir = launch.overrideDir.empty() ? ResolveInstallDir(cfg.installDir) : ResolveInstallDir(launch.overrideDir);
     float s = Scale();
     editFont_ = CreateFontW(-(int)std::lround(13.f * s), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
     editBrush_ = CreateSolidBrush(RGB((cfg.theme.colors.surface2 >> 16) & 0xFF, (cfg.theme.colors.surface2 >> 8) & 0xFF, cfg.theme.colors.surface2 & 0xFF));
-    edit_ = CreateWindowExW(0, L"EDIT", ResolveInstallDir(cfg.installDir).c_str(), WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL,
+    edit_ = CreateWindowExW(0, L"EDIT", initDir.c_str(), WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL,
                             0, 0, 10, 10, hwnd_, (HMENU)kEditId, GetModuleHandleW(nullptr), nullptr);
     SendMessageW(edit_, WM_SETFONT, (WPARAM)editFont_, TRUE);
     SendMessageW(edit_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
-    view_.State().installDir = ResolveInstallDir(cfg.installDir);
+    WizardState& st = view_.State();
+    st.installDir = initDir;
+    if (launch.desktop >= 0) st.desktop = (launch.desktop != 0);
+    if (launch.startMenu >= 0) st.startMenu = (launch.startMenu != 0);
+    if (launch.launchAfter >= 0) st.launchAfter = (launch.launchAfter != 0);
     RefreshFreeSpace();
 
     ShowWindow(hwnd_, SW_SHOW);
     UpdateWindow(hwnd_);
     SyncEdit();
     if (cfg.theme.bgEffect == BgEffect::Aurora) RequestAnimation();
+    if (launch.autoInstall) {
+        for (size_t i = 0; i < st.steps.size(); ++i) {
+            if (st.steps[i] == WizardStep::Progress) {
+                view_.GoTo((int)i);
+                StartInstall();
+                break;
+            }
+        }
+    }
     return true;
 }
 
@@ -768,6 +782,21 @@ void InstallerWindow::HandleAction(WizardAction a) {
         }
         case WizardAction::Install:
             if (!view_.CanGoNext()) return;
+            if (!IsProcessElevated() && (setup_->config.options.requireAdmin || DirectoryNeedsElevation(st.installDir))) {
+                std::wstring args = L"--auto-install --dir=\"" + ResolveInstallDir(st.installDir) + L"\""
+                                  + L" --desktop=" + (st.desktop ? L"1" : L"0")
+                                  + L" --startmenu=" + (st.startMenu ? L"1" : L"0")
+                                  + L" --launch=" + (st.launchAfter ? L"1" : L"0");
+                if (RelaunchElevated(GetSelfPath(), args)) {
+                    st.done = true;
+                    DestroyWindow(hwnd_);
+                    return;
+                }
+                ShowThemedMessage(hwnd_, setup_->config.theme, lang_, DialogKind::Warning, setup_->config.appName,
+                                  T(lang_, L"Seçilen klasöre kurulum için yönetici izni gerekiyor. Farklı bir klasör seçebilir veya yeniden deneyebilirsiniz.",
+                                           L"Administrator privileges are required to install to the selected folder. You can choose another folder or try again."));
+                return;
+            }
             view_.Next();
             StartInstall();
             break;

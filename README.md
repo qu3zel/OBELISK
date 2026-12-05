@@ -21,14 +21,14 @@ The same executable operates as both:
 
 - **Self-Replicating Single-EXE Architecture:** 40-byte `ObeliskFooter` (`OBLK0001`), PE-safe `UpdateResourceW` icon replacement prior to overlay write, and compact archive-free `uninstall.exe` generation.
 - **Zero-Library Compression Engine:** Dynamic `ntdll.dll` `RtlCompressBuffer` / `RtlDecompressBuffer` (`LZNT1 | MAXIMUM`) in 1 MiB streaming chunks, zero-block elision, IEEE CRC32 integrity verification, and worker-thread progress reporting.
-- **Hardware-Accelerated Custom UI:** Frameless DWM rounded window (`DWMWCP_ROUND`), custom Direct2D controls, themed HSV Color Picker, themed modal dialogs, borderless native `EDIT` inputs with brushed-brass focus glow, and an animated spotlight Quick Tour on first launch (re-playable via `?`).
+- **Hardware-Accelerated Custom UI:** Frameless DWM rounded window (`DWMWCP_ROUND`), custom Direct2D controls, themed HSV Color Picker, themed modal dialogs, borderless native `EDIT` inputs with brushed-brass focus glow, context-aware Drag & Drop (`.obelisk`, folders/files, `.ico`, logo/background images), unsaved-changes protection, and an animated spotlight Quick Tour on first launch (re-playable via `?`).
 - **Full Theme & Layout Customization:**
   - **5 Presets:** *Noir Atelier*, *Frost Glass*, *Obsidian Crimson*, *Emerald Vault*, *Brutalist Mono*
   - **3 Layouts:** *Split-Sidebar*, *Hero-Banner*, *Minimal-Card*
   - **5 Procedural Backdrop Effects:** *None*, *Ambient Glow*, *Dot Grid*, *Aurora* (animated), *Geometric Mesh* + intensity slider
   - **3 Progress Bar Styles:** *Slim Line*, *Glow Fill*, *Segmented* + corner radius (`0–20 px`) & image vignette sliders
 - **Bilingual (TR / EN) + Adjustable UI Scale:** Automatic system UI language detection (`GetUserDefaultUILanguage`) + instant `AUTO | TR | EN` & `80%–130%` UI scale controls in Studio, plus configurable installer language.
-- **Complete Windows Integration:** `IFileDialog` folder picker, `GetDiskFreeSpaceExW` check, `IShellLinkW` Desktop & Start Menu `.lnk` shortcuts, `HKCU\...\Uninstall` registration, transactional rollback on cancel/error, silent CLI (`--silent --dir=...`), and 2-stage self-deleting uninstaller (`--uninstall`).
+- **Complete Windows Integration:** `IFileDialog` folder picker, `GetDiskFreeSpaceExW` check, automatic UAC elevation (`runas`) for `%ProgramFiles%` / `requireAdmin`, `IShellLinkW` Desktop & Start Menu `.lnk` shortcuts, `HKCU\...\Uninstall` registration, transactional rollback on cancel/error, headless CLI builds (`--build ... --out ...`), silent CLI (`--silent --dir=...`), and 2-stage self-deleting uninstaller (`--uninstall`).
 
 ---
 
@@ -52,7 +52,7 @@ OBELISK/
 │   │   ├── shell_ops.h/.cpp       # IFileDialog, IShellLinkW, disk space, Uninstall registry & log
 │   │   ├── install_engine.h/.cpp  # Transactional install, rollback & 2-stage self-deleting uninstall
 │   │   ├── i18n.h                 # Bilingual TR/EN strings & persisted Studio settings
-│   │   └── selftest.h/.cpp        # 30-check automated end-to-end verification suite
+│   │   └── selftest.h/.cpp        # 43-check automated end-to-end verification suite
 │   └── ui/
 │       ├── d2d_renderer.h/.cpp    # Direct2D / DirectWrite / WIC engine & frameless DWM window base
 │       ├── themed_dialogs.h/.cpp  # Theme-matched modal message/confirm dialogs & HSV color picker
@@ -80,7 +80,7 @@ Works out of the box with either **MSVC** (*Developer Command Prompt*) or **MinG
 :: Build Release binary -> build\OBELISK.exe
 build.bat
 
-:: Build + run automated 30-point end-to-end self-test
+:: Build + run automated 43-point end-to-end self-test
 build.bat test
 ```
 
@@ -97,7 +97,8 @@ cmake --build build --config Release
 | Executable | Arguments | Description |
 |---|---|---|
 | `OBELISK.exe` | `[project.obelisk]` | Opens Builder Studio (optionally loading a `.obelisk` project) |
-| `OBELISK.exe` | `--selftest [outDir]` | Runs the 30-point automated packaging, CRC32, silent install & uninstall test suite |
+| `OBELISK.exe` | `--build <project.obelisk> [--out <Setup.exe>]` | Builds a single-EXE setup headlessly from CLI / CI pipelines |
+| `OBELISK.exe` | `--selftest [outDir]` | Runs the 43-point automated packaging, CRC32, CLI build, silent install & uninstall test suite |
 | `<Setup>.exe` | *(none)* | Launches the interactive custom-themed installation wizard |
 | `<Setup>.exe` | `--silent [--dir="C:\Path"] [--no-shortcuts]` | Performs unattended silent installation |
 | `uninstall.exe` | `--uninstall [--silent]` | Removes installed files, shortcuts, empty folders, and registry entries |

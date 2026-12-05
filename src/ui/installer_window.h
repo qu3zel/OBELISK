@@ -96,11 +96,19 @@ private:
     D2D1_RECT_F bounds_{};
 };
 
+struct InstallerLaunchArgs {
+    std::wstring overrideDir;
+    bool autoInstall = false;
+    int desktop = -1;       // -1 = keep config default, 0 = false, 1 = true
+    int startMenu = -1;
+    int launchAfter = -1;
+};
+
 class InstallerWindow : public FramelessWindow {
 public:
     explicit InstallerWindow(std::unique_ptr<LoadedSetup> setup);
     ~InstallerWindow() override;
-    bool Init();
+    bool Init(const InstallerLaunchArgs& launch = {});
 
 protected:
     void OnPaint(Graphics& g, float w, float h) override;

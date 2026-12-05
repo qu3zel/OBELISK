@@ -335,6 +335,7 @@ Json ProjectToJson(const ProjectConfig& p, bool studio) {
     op["startMenuShortcut"] = p.options.startMenuShortcut;
     op["launchAfterInstall"] = p.options.launchAfterInstall;
     op["registerUninstall"] = p.options.registerUninstall;
+    op["requireAdmin"] = p.options.requireAdmin;
 
     if (studio) {
         Json& s = j["studio"];
@@ -403,6 +404,7 @@ ProjectConfig ProjectFromJson(const Json& j) {
     p.options.startMenuShortcut = op.Get("startMenuShortcut").AsBool(p.options.startMenuShortcut);
     p.options.launchAfterInstall = op.Get("launchAfterInstall").AsBool(p.options.launchAfterInstall);
     p.options.registerUninstall = op.Get("registerUninstall").AsBool(p.options.registerUninstall);
+    p.options.requireAdmin = op.Get("requireAdmin").AsBool(p.options.requireAdmin);
 
     const Json& s = j.Get("studio");
     if (s.IsObject()) {

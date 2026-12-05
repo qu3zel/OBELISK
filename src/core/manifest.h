@@ -104,6 +104,7 @@ struct OptionsConfig {
     bool startMenuShortcut = true;
     bool launchAfterInstall = true;
     bool registerUninstall = true;
+    bool requireAdmin = false;
 };
 
 struct AssetRef {           // location inside the setup's assets block

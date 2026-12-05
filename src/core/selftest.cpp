@@ -167,13 +167,15 @@ int RunSelfTest(const std::wstring& outputDirArg) {
         p.licenseText = L"Satır1\r\nSatır2\t✓";
         ApplyPreset(p.theme, L"Obsidian Crimson");
         p.theme.layout = LayoutKind::HeroBanner;
+        p.options.requireAdmin = true;
         p.sources = {L"C:\\a\\b", L"D:\\ç"};
         Json j; std::string err;
         bool ok = Json::Parse(ProjectToJson(p, true).Dump(true), j, &err);
         ProjectConfig q = ProjectFromJson(j);
         ok = ok && q.appName == p.appName && q.licenseText == p.licenseText && q.theme.colors.accent == 0xC8323C &&
-             q.theme.layout == LayoutKind::HeroBanner && q.sources == p.sources && q.theme.preset == L"Obsidian Crimson";
-        rep.Check(ok, L"JSON manifest serileştirme/ayrıştırma (Unicode + kaçış karakterleri)");
+             q.theme.layout == LayoutKind::HeroBanner && q.sources == p.sources && q.theme.preset == L"Obsidian Crimson" &&
+             q.options.requireAdmin;
+        rep.Check(ok, L"JSON manifest serileştirme/ayrıştırma (Unicode + kaçış + requireAdmin)");
         Json bad;
         rep.Check(!Json::Parse("{\"a\": [1, 2,}", bad), L"Bozuk JSON reddediliyor");
         rep.Check(!Json::Parse("\"\\uD800\\u0041\"", bad) && !Json::Parse("\"\\uD800\"", bad) && !Json::Parse("\"\\uDC00\"", bad),
@@ -198,6 +200,8 @@ int RunSelfTest(const std::wstring& outputDirArg) {
                   !IsValidInstallTarget(L"MyApp") && !IsValidInstallTarget(L"C:\\") && !IsValidInstallTarget(L"C:\\MyApp\\..") &&
                   IsValidInstallTarget(L"%LOCALAPPDATA%\\ObeliskApp") && IsValidInstallTarget(L"\\\\srv\\share\\app"),
                   L"IsValidInstallTarget göreli/kök/geçersiz yol koruması");
+        rep.Check(DirectoryNeedsElevation(L"%ProgramFiles%\\ObeliskTest") && !DirectoryNeedsElevation(L"%LOCALAPPDATA%\\ObeliskTest"),
+                  L"DirectoryNeedsElevation Program Files / LOCALAPPDATA ayrımı");
     }
 
     // -------------------------------------------------------------- sample package
@@ -374,6 +378,16 @@ int RunSelfTest(const std::wstring& outputDirArg) {
         std::wstring uerr;
         PerformUninstall(trav, L"", nullptr, uerr);
         rep.Check(FileExists(victim), L"PerformUninstall '..' dizin atlama (path traversal) girişimini reddetti");
+
+        // End-to-end headless CLI --build test
+        std::wstring projFile = PathJoin(tmp, L"cli_test.obelisk");
+        std::wstring cliOut = PathJoin(tmp, L"cli_built_setup.exe");
+        bool savedProj = SaveProjectFile(projFile, cfg);
+        DWORD cliCode = 99;
+        bool cliRan = savedProj && RunProcess(GetSelfPath(), L"--build \"" + projFile + L"\" --out \"" + cliOut + L"\"", true, &cliCode, 120000, true);
+        LoadedSetup cliLs; std::wstring cliErr;
+        bool cliOk = cliRan && cliCode == 0 && LoadSetup(cliOut, cliLs, cliErr) && cliLs.config.appName == cfg.appName;
+        rep.Check(cliOk, Fmt(L"Headless CLI --build --out uçtan uca derleme (çıkış kodu %lu)", cliCode));
     }
 
     // -------------------------------------------------------------- summary

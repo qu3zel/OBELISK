@@ -162,6 +162,13 @@ int RunUninstallMode(const LoadedSetup* setup, const std::wstring& stage2Dir, DW
                 T(lang, L"Bu klasörde OBELISK kaldırma bilgisi bulunamadı.", L"No OBELISK uninstall log was found in this folder."));
             return 3;
         }
+        if (!silent && !IsProcessElevated() && DirectoryNeedsElevation(installDir)) {
+            if (RelaunchElevated(self, L"--uninstall")) return 0;
+            ui::ShowThemedMessage(nullptr, theme, lang, ui::DialogKind::Warning, dlgTitle,
+                T(lang, L"Bu klasörden kaldırma için yönetici izni gerekiyor.",
+                        L"Administrator privileges are required to uninstall from this folder."));
+            return 5;
+        }
         if (!silent && !ui::ShowThemedMessage(nullptr, theme, lang, ui::DialogKind::Question, dlgTitle,
                 lang == Lang::Tr ? (appName + L" ve tüm bileşenleri bilgisayarınızdan kaldırılsın mı?")
                                  : (L"Remove " + appName + L" and all of its components from your computer?"), true))

@@ -9,6 +9,7 @@
 #include "ui/themed_dialogs.h"
 #include <shellapi.h>
 #include <objbase.h>
+#include <cstdio>
 
 using namespace obk;
 
@@ -35,7 +36,10 @@ struct Args {
         for (size_t i = 1; i < v.size(); ++i) {
             if (v[i].rfind(L"--", 0) == 0) {
                 if ((_wcsicmp(v[i].c_str(), L"--dir") == 0 || _wcsicmp(v[i].c_str(), L"--uninstall-stage2") == 0 ||
-                     _wcsicmp(v[i].c_str(), L"--ppid") == 0) && i + 1 < v.size())
+                     _wcsicmp(v[i].c_str(), L"--ppid") == 0 || _wcsicmp(v[i].c_str(), L"--build") == 0 ||
+                     _wcsicmp(v[i].c_str(), L"--out") == 0 || _wcsicmp(v[i].c_str(), L"--desktop") == 0 ||
+                     _wcsicmp(v[i].c_str(), L"--startmenu") == 0 || _wcsicmp(v[i].c_str(), L"--launch") == 0) &&
+                    i + 1 < v.size())
                     ++i;
                 continue;
             }
@@ -44,6 +48,70 @@ struct Args {
         return L"";
     }
 };
+
+void ConsoleOut(const std::wstring& line, bool err = false) {
+    HANDLE h = GetStdHandle(err ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
+    if (!h || h == INVALID_HANDLE_VALUE) return;
+    std::wstring full = line + L"\r\n";
+    DWORD w = 0;
+    if (GetFileType(h) == FILE_TYPE_CHAR) WriteConsoleW(h, full.c_str(), (DWORD)full.size(), &w, nullptr);
+    else { std::string u = ToUtf8(full); WriteFile(h, u.data(), (DWORD)u.size(), &w, nullptr); }
+}
+
+int ParseTriBool(const std::wstring& v) {
+    if (v.empty()) return -1;
+    if (v == L"1" || _wcsicmp(v.c_str(), L"true") == 0) return 1;
+    if (v == L"0" || _wcsicmp(v.c_str(), L"false") == 0) return 0;
+    return -1;
+}
+
+int CliBuild(const std::wstring& self, const Args& args) {
+    AttachConsole(ATTACH_PARENT_PROCESS);
+    std::wstring projPath = args.Value(L"--build");
+    if (projPath.empty()) projPath = args.FirstPositional();
+    if (projPath.empty()) {
+        ConsoleOut(L"[OBELISK] Usage: OBELISK.exe --build <project.obelisk> [--out <Setup.exe>]", true);
+        return 20;
+    }
+    projPath = ResolveInstallDir(projPath);
+    ProjectConfig cfg;
+    std::wstring err;
+    if (!LoadProjectFile(projPath, cfg, err)) {
+        ConsoleOut(L"[OBELISK] Error loading project: " + err, true);
+        return 21;
+    }
+    if (cfg.appName.find_first_not_of(L" \t\r\n") == std::wstring::npos) cfg.appName = L"Application";
+
+    std::wstring outPath = args.Value(L"--out");
+    if (outPath.empty()) outPath = cfg.outputPath;
+    if (outPath.empty()) outPath = PathJoin(PathParent(projPath), SanitizeName(cfg.appName) + L"_Setup.exe");
+    outPath = ResolveInstallDir(outPath);
+
+    ConsoleOut(L"[OBELISK] Building: " + cfg.appName + L" v" + cfg.version + L" -> " + outPath);
+    BuildResult res;
+    bool ok = BuildSetup(cfg, self, outPath, res, nullptr, nullptr);
+    if (!ok) {
+        ConsoleOut(L"[OBELISK] Build failed: " + res.error, true);
+        return 22;
+    }
+    wchar_t summary[256];
+    swprintf(summary, 256, L"[OBELISK] OK: %u files, %ls -> %ls (%.1f%%), setup %ls",
+             res.fileCount, FormatBytes(res.originalBytes).c_str(), FormatBytes(res.archiveBytes).c_str(),
+             res.ratio * 100.0, FormatBytes(res.finalSize).c_str());
+    ConsoleOut(summary);
+    return 0;
+}
+
+int PrintUsage() {
+    AttachConsole(ATTACH_PARENT_PROCESS);
+    ConsoleOut(L"OBELISK — Native Windows Setup Builder & Installer");
+    ConsoleOut(L"  OBELISK.exe [project.obelisk]                       Open Builder Studio");
+    ConsoleOut(L"  OBELISK.exe --build <file.obelisk> [--out <out.exe>] Headless CLI build");
+    ConsoleOut(L"  OBELISK.exe --selftest [output_dir]                 Run built-in test suite");
+    ConsoleOut(L"  <Setup.exe> --silent [--dir=<path>] [--no-shortcuts] Silent installation");
+    ConsoleOut(L"  <uninstall.exe> --uninstall [--silent]              Uninstall application");
+    return 0;
+}
 
 Args ParseArgs() {
     Args a;
@@ -84,6 +152,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     Args args = ParseArgs();
     int rc = 0;
 
+    if (args.Has(L"--help") || args.Has(L"-h") || args.Has(L"/?")) {
+        rc = PrintUsage();
+        CoUninitialize();
+        return rc;
+    }
+
     if (args.Has(L"--selftest")) {
         rc = RunSelfTest(args.FirstPositional());
         CoUninitialize();
@@ -92,6 +166,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
 
     const bool silent = args.Has(L"--silent");
     std::wstring self = GetSelfPath();
+
+    if (args.Has(L"--build") || !args.Value(L"--build").empty()) {
+        rc = CliBuild(self, args);
+        CoUninitialize();
+        return rc;
+    }
+
     OverlayInfo overlay;
     ReadOverlayInfo(self, overlay);
 
@@ -120,8 +201,30 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
                 CoUninitialize();
                 return 12;
             }
+            if (setup->config.options.requireAdmin && !IsProcessElevated() && !args.Has(L"--no-elevate")) {
+                std::wstring relaunchArgs;
+                for (size_t i = 1; i < args.v.size(); ++i) {
+                    if (!relaunchArgs.empty()) relaunchArgs += L' ';
+                    relaunchArgs += L"\"" + args.v[i] + L"\"";
+                }
+                if (RelaunchElevated(self, relaunchArgs)) {
+                    CoUninitialize();
+                    return 0;
+                }
+                Lang l = ResolveLang(setup->config.language);
+                ui::ShowThemedMessage(nullptr, setup->config.theme, l, ui::DialogKind::Warning, setup->config.appName,
+                                      T(l, L"Bu kurulum yönetici izni gerektiriyor.", L"This installer requires Administrator privileges."));
+                CoUninitialize();
+                return 5;
+            }
+            ui::InstallerLaunchArgs la;
+            la.overrideDir = args.Value(L"--dir");
+            la.autoInstall = args.Has(L"--auto-install");
+            la.desktop = ParseTriBool(args.Value(L"--desktop"));
+            la.startMenu = ParseTriBool(args.Value(L"--startmenu"));
+            la.launchAfter = ParseTriBool(args.Value(L"--launch"));
             ui::InstallerWindow win(std::move(setup));
-            rc = win.Init() ? win.RunMessageLoop() : 11;
+            rc = win.Init(la) ? win.RunMessageLoop() : 11;
         }
     } else {
         if (!ui::Graphics::InitFactories()) {

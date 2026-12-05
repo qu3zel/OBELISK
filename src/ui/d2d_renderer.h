@@ -7,6 +7,7 @@
 #include <d2d1helper.h>
 #include <dwrite.h>
 #include <wincodec.h>
+#include <shellapi.h>
 #include <map>
 #include <functional>
 
@@ -195,6 +196,7 @@ protected:
     virtual void OnCaptureLost() {}
     virtual void OnResize(float, float) {}
     virtual void OnDpiChanged(float /*scale*/) {}
+    virtual void OnDropFiles(HDROP /*hDrop*/, float /*x*/, float /*y*/) {}
     virtual bool IsHandCursor(float /*x*/, float /*y*/) const { return false; }
     virtual bool OnCloseRequest() { return true; }
     virtual LRESULT OnMessage(UINT msg, WPARAM wp, LPARAM lp, bool& handled) { (void)msg; (void)wp; (void)lp; handled = false; return 0; }

@@ -26,6 +26,7 @@ protected:
     void OnCaptureLost() override;
     void OnResize(float w, float h) override;
     void OnDpiChanged(float scale) override;
+    void OnDropFiles(HDROP hDrop, float x, float y) override;
     bool OnCloseRequest() override;
     bool IsCaptionArea(float x, float y) override;
     bool IsHandCursor(float x, float y) const override;
@@ -124,10 +125,17 @@ private:
     void RecalcSources();
     void StartBuild();
     void SaveProject(bool saveAs);
+    void OpenProjectPath(const std::wstring& path);
+    void MarkClean();
+    bool IsDirty() const;
+    bool ConfirmDiscardDirty();
     bool ToPreview(float x, float y, float& px, float& py) const;
 
     ProjectConfig cfg_;
     std::wstring projectPath_;
+    std::string savedSnapshot_;
+    bool dirty_ = false;
+    D2D1_RECT_F iconCardRect_{}, logoCardRect_{}, bgCardRect_{};
     Palette pal_;
     StudioSettings settings_;
     Lang lang_ = Lang::Tr;

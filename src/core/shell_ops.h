@@ -59,4 +59,9 @@ bool LaunchFile(const std::wstring& path, const std::wstring& workDir);
 // Runs a process and optionally waits for it; returns exit code in outExit when waiting.
 bool RunProcess(const std::wstring& exe, const std::wstring& args, bool wait, DWORD* outExit, DWORD timeoutMs = INFINITE, bool hidden = false);
 
+// UAC / elevation helpers (zero external dependencies).
+bool IsProcessElevated();
+bool DirectoryNeedsElevation(const std::wstring& path);
+bool RelaunchElevated(const std::wstring& exe, const std::wstring& args);
+
 } // namespace obk

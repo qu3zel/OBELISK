@@ -385,4 +385,35 @@ bool RunProcess(const std::wstring& exe, const std::wstring& args, bool wait, DW
     return ok;
 }
 
+bool IsProcessElevated() {
+    HANDLE tok = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return false;
+    TOKEN_ELEVATION elev{};
+    DWORD cb = 0;
+    bool ok = GetTokenInformation(tok, TokenElevation, &elev, sizeof elev, &cb) && elev.TokenIsElevated != 0;
+    CloseHandle(tok);
+    return ok;
+}
+
+bool DirectoryNeedsElevation(const std::wstring& path) {
+    std::wstring np = NormalizeAbs(ExpandEnv(path));
+    if (np.size() < 4) return false;
+    static const wchar_t* const kProtectedEnvs[] = {
+        L"%ProgramFiles%", L"%ProgramFiles(x86)%", L"%ProgramW6432%", L"%SystemRoot%"
+    };
+    for (const wchar_t* env : kProtectedEnvs) {
+        std::wstring ex = ExpandEnv(env);
+        if (ex.empty() || ex[0] == L'%') continue;
+        std::wstring root = NormalizeAbs(ex);
+        if (root.size() >= 4 && (_wcsicmp(np.c_str(), root.c_str()) == 0 || IsInside(np, root)))
+            return true;
+    }
+    return false;
+}
+
+bool RelaunchElevated(const std::wstring& exe, const std::wstring& args) {
+    HINSTANCE r = ShellExecuteW(nullptr, L"runas", exe.c_str(), args.empty() ? nullptr : args.c_str(), nullptr, SW_SHOWNORMAL);
+    return (INT_PTR)r > 32;
+}
+
 } // namespace obk

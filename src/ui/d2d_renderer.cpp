@@ -857,6 +857,14 @@ LRESULT FramelessWindow::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             OnMouseWheel(pt.x / s, pt.y / s, (float)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA);
             return 0;
         }
+        case WM_DROPFILES: {
+            HDROP hd = reinterpret_cast<HDROP>(wp);
+            POINT pt{};
+            DragQueryPoint(hd, &pt);
+            OnDropFiles(hd, pt.x / s, pt.y / s);
+            DragFinish(hd);
+            return 0;
+        }
         case WM_CLOSE:
             if (OnCloseRequest()) DestroyWindow(hwnd_);
             return 0;
