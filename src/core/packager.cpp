@@ -112,7 +112,7 @@ bool UpdateExeIcon(const std::wstring& exePath, const std::wstring& icoPath, std
 
     for (WORD i = 0; i < dir->count; ++i) {
         const IcoDirEntry& e = entries[i];
-        if ((uint64_t)e.offset + e.bytes > ico.size()) {
+        if (e.bytes == 0 || (uint64_t)e.offset + e.bytes > ico.size()) {
             EndUpdateResourceW(h, TRUE);
             error = L"Bozuk .ico girdisi."; return false;
         }
@@ -279,6 +279,7 @@ bool WriteUninstaller(const LoadedSetup& setup, const std::wstring& dstPath, std
     ft.manifestSize = json.size();
     memcpy(ft.magic, kObeliskMagic, 8);
     if (!out.WriteT(ft)) { error = L"Uninstaller yazılamadı."; return false; }
+    FlushFileBuffers(out.Get());
     return true;
 }
 

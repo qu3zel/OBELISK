@@ -209,6 +209,7 @@ protected:
     bool showMaximize_ = false;
     bool isModal_ = false;
     bool modalDone_ = false;
+    HWND modalOwner_ = nullptr;
     D2D1_SIZE_F minSize_ = D2D1::SizeF(640.f, 420.f);
 
     HWND hwnd_ = nullptr;

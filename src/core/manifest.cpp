@@ -137,10 +137,13 @@ struct Parser {
                     case 'u': {
                         uint32_t cp;
                         if (!Hex4(cp)) return Fail("bad \\u escape");
-                        if (cp >= 0xD800 && cp <= 0xDBFF && end - p >= 6 && p[0] == '\\' && p[1] == 'u') {
+                        if (cp >= 0xD800 && cp <= 0xDBFF) {
+                            if (end - p < 6 || p[0] != '\\' || p[1] != 'u') return Fail("unpaired surrogate");
                             p += 2; uint32_t lo;
                             if (!Hex4(lo) || lo < 0xDC00 || lo > 0xDFFF) return Fail("bad surrogate");
                             cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                        } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                            return Fail("unpaired surrogate");
                         }
                         AppendUtf8(o, cp);
                         break;
@@ -198,10 +201,11 @@ struct Parser {
         else if (end - p >= 4 && !strncmp(p, "null", 4)) { p += 4; out = Json(); }
         else if (*p == '-' || (*p >= '0' && *p <= '9')) {
             std::string num;
-            while (p < end && (strchr("+-.eE", *p) || (*p >= '0' && *p <= '9'))) num.push_back(*p++);
+            while (p < end && (*p == '+' || *p == '-' || *p == '.' || *p == 'e' || *p == 'E' || (*p >= '0' && *p <= '9')))
+                num.push_back(*p++);
             char* e = nullptr;
             double d = strtod(num.c_str(), &e);
-            if (!e || *e) ok = Fail("bad number");
+            if (!e || *e || e == num.c_str() || !std::isfinite(d)) ok = Fail("bad number");
             out = Json(d);
         } else {
             ok = Fail("unexpected character");
@@ -368,13 +372,13 @@ ProjectConfig ProjectFromJson(const Json& j) {
     p.theme.layout = LayoutFrom(th.Get("layout").AsString());
     p.theme.progress = ProgressFrom(th.Get("progressStyle").AsString());
     p.theme.bgEffect = BgEffectFrom(th.Get("bgEffect").AsString("ambient-glow"));
-    p.theme.bgEffectIntensity = (float)th.Get("bgEffectIntensity").AsNumber(p.theme.bgEffectIntensity);
-    if (p.theme.bgEffectIntensity < 0.f) p.theme.bgEffectIntensity = 0.f;
-    if (p.theme.bgEffectIntensity > 1.f) p.theme.bgEffectIntensity = 1.f;
-    p.theme.cornerRadius = (float)th.Get("cornerRadius").AsNumber(p.theme.cornerRadius);
-    if (p.theme.cornerRadius < 0) p.theme.cornerRadius = 0;
-    if (p.theme.cornerRadius > 20) p.theme.cornerRadius = 20;
-    p.theme.backgroundDim = (float)th.Get("backgroundDim").AsNumber(p.theme.backgroundDim);
+    auto clampF = [](float v, float lo, float hi, float def) {
+        if (!std::isfinite(v)) return def;
+        return v < lo ? lo : (v > hi ? hi : v);
+    };
+    p.theme.bgEffectIntensity = clampF((float)th.Get("bgEffectIntensity").AsNumber(p.theme.bgEffectIntensity), 0.f, 1.f, p.theme.bgEffectIntensity);
+    p.theme.cornerRadius = clampF((float)th.Get("cornerRadius").AsNumber(p.theme.cornerRadius), 0.f, 20.f, p.theme.cornerRadius);
+    p.theme.backgroundDim = clampF((float)th.Get("backgroundDim").AsNumber(p.theme.backgroundDim), 0.f, 1.f, p.theme.backgroundDim);
     const Json& c = th.Get("colors");
     auto col = [&](const char* k, uint32_t& dst) { HexToColor(c.Get(k).AsString(ColorToHex(dst)), dst); };
     col("background", p.theme.colors.background);
@@ -384,7 +388,7 @@ ProjectConfig ProjectFromJson(const Json& j) {
     col("text", p.theme.colors.text);
     col("text2", p.theme.colors.text2);
     col("border", p.theme.colors.border);
-    p.theme.colors.borderOpacity = (float)c.Get("borderOpacity").AsNumber(p.theme.colors.borderOpacity);
+    p.theme.colors.borderOpacity = clampF((float)c.Get("borderOpacity").AsNumber(p.theme.colors.borderOpacity), 0.f, 1.f, p.theme.colors.borderOpacity);
 
     const Json& st = j.Get("steps");
     p.steps.welcome = st.Get("welcome").AsBool(p.steps.welcome);

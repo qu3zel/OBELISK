@@ -2,6 +2,7 @@
 #pragma once
 #include "common.h"
 #include "manifest.h"
+#include <cmath>
 
 namespace obk {
 
@@ -33,6 +34,7 @@ struct StudioSettings {
 };
 
 inline float ClampUiScale(float s) {
+    if (!std::isfinite(s)) return 1.0f;
     if (s < 0.80f) return 0.80f;
     if (s > 1.30f) return 1.30f;
     return s;

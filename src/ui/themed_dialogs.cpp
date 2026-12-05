@@ -57,11 +57,11 @@ public:
         const float dlgW = 460.f;
         float textH = 44.f;
         {
-            TextStyle ms; ms.size = 13.f; ms.wrap = true; ms.valign = ParaAlign::Top; ms.ellipsis = false;
+            const float msgSize = 13.f;
             Com<IDWriteTextFormat> fmt;
             if (Graphics::DWrite() && SUCCEEDED(Graphics::DWrite()->CreateTextFormat(
                     Graphics::FontFamily(false), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                    DWRITE_FONT_STRETCH_NORMAL, ms.size, L"tr-tr", fmt.Put()))) {
+                    DWRITE_FONT_STRETCH_NORMAL, msgSize, L"tr-tr", fmt.Put()))) {
                 fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
                 Com<IDWriteTextLayout> lay;
                 if (SUCCEEDED(Graphics::DWrite()->CreateTextLayout(msg_.c_str(), (UINT32)msg_.size(), fmt.Get(), dlgW - 106.f, 600.f, lay.Put()))) {

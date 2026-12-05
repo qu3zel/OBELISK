@@ -1,6 +1,7 @@
 // OBELISK — dependency-free JSON + project/manifest model.
 #pragma once
 #include "common.h"
+#include <cmath>
 #include <map>
 #include <memory>
 
@@ -30,9 +31,9 @@ public:
     bool IsArray() const { return type_ == Type::Array; }
 
     bool AsBool(bool def = false) const { return type_ == Type::Bool ? b_ : def; }
-    double AsNumber(double def = 0) const { return type_ == Type::Number ? n_ : def; }
-    int AsInt(int def = 0) const { return type_ == Type::Number ? (int)n_ : def; }
-    uint64_t AsU64(uint64_t def = 0) const { return type_ == Type::Number && n_ >= 0 ? (uint64_t)n_ : def; }
+    double AsNumber(double def = 0) const { return (type_ == Type::Number && std::isfinite(n_)) ? n_ : def; }
+    int AsInt(int def = 0) const { return (type_ == Type::Number && std::isfinite(n_) && n_ >= -2147483648.0 && n_ <= 2147483647.0) ? (int)n_ : def; }
+    uint64_t AsU64(uint64_t def = 0) const { return (type_ == Type::Number && std::isfinite(n_) && n_ >= 0.0 && n_ < 18446744073709551616.0) ? (uint64_t)n_ : def; }
     std::string AsString(const std::string& def = {}) const { return type_ == Type::String ? s_ : def; }
     std::wstring AsWString(const std::wstring& def = {}) const { return type_ == Type::String ? FromUtf8(s_) : def; }
 

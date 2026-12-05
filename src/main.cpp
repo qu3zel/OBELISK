@@ -49,8 +49,10 @@ Args ParseArgs() {
     Args a;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    for (int i = 0; i < argc; ++i) a.v.push_back(argv[i]);
-    LocalFree(argv);
+    if (argv) {
+        for (int i = 0; i < argc; ++i) a.v.push_back(argv[i]);
+        LocalFree(argv);
+    }
     return a;
 }
 
@@ -112,7 +114,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         } else if (silent) {
             rc = SilentInstall(*setup, args);
         } else {
-            ui::Graphics::InitFactories();
+            if (!ui::Graphics::InitFactories()) {
+                Lang l = DetectSystemLang();
+                MessageBoxW(nullptr, T(l, L"Direct2D / DirectWrite başlatılamadı.", L"Failed to initialize Direct2D / DirectWrite."), L"OBELISK", MB_ICONERROR);
+                CoUninitialize();
+                return 12;
+            }
             ui::InstallerWindow win(std::move(setup));
             rc = win.Init() ? win.RunMessageLoop() : 11;
         }

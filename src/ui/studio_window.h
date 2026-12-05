@@ -75,7 +75,7 @@ private:
         ID_COLOR_DIALOG0 = 160,     // 4 themed HSV color picker buttons
         ID_PALETTE_PICK0 = 170,     // 12 curated swatches
         ID_PREVIEW_STEP0 = 200,     // step quick-jump pills in preview header
-        ID_REMOVE_SRC0 = 300,       // individual source removal buttons
+        ID_REMOVE_SRC0 = 1000,      // individual source removal buttons (supports thousands of files)
     };
 
     // Paint helpers
@@ -189,6 +189,7 @@ private:
     // Build thread
     std::thread buildThread_;
     std::atomic<bool> building_{false}, buildDone_{false}, buildCancel_{false};
+    bool closingPrompt_ = false;
     std::atomic<uint64_t> buildDoneBytes_{0}, buildTotalBytes_{0};
     std::mutex buildMtx_;
     std::wstring buildItem_;

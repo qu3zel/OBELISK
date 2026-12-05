@@ -11,7 +11,7 @@ namespace obk { namespace ui {
 static const float kPreviewW = 800.f, kPreviewH = 520.f;
 static const float kSidebarW = 432.f;
 static const UINT_PTR kEditBaseId = 2000;
-static const int kFocusZoneBase = 400;
+static const int kFocusZoneBase = 10000;
 static const UINT kMsgBuildFinished = WM_APP + 1;
 static const UINT kMsgFirstRunPrompt = WM_APP + 2;
 static const int kTourSteps = 6;
@@ -652,7 +652,7 @@ void StudioWindow::PaintSidebar(Graphics& g, const D2D1_RECT_F& r) {
         std::lock_guard<std::mutex> l(buildMtx_);
         line = std::wstring(T(lang_, L"Paketleniyor: ", L"Packaging: ")) +
                (buildItem_.empty() ? T(lang_, L"hazırlanıyor…", L"preparing…") : buildItem_);
-    } else if (buildDone_ && buildOk_) {
+    } else if (!building_ && buildDone_ && buildOk_) {
         wchar_t b[128];
         swprintf(b, 128, T(lang_, L"Son derleme: %ls (oran %.1f%%)", L"Last build: %ls (ratio %.1f%%)"),
                  FormatBytes(buildResult_.finalSize).c_str(), buildResult_.ratio * 100.0);
@@ -1073,7 +1073,7 @@ float StudioWindow::PaintTabExport(Graphics& g, D2D1_RECT_F r, float y) {
 
     SectionTitle(g, pal_, T(lang_, L"SON DERLEME RAPORU", L"LAST BUILD REPORT"), r.left, y, W);
     y += 22;
-    if (buildDone_ && buildOk_) {
+    if (!building_ && buildDone_ && buildOk_) {
         D2D1_RECT_F card = Rect(r.left, y, W, 152);
         g.FillRound(card, 9, pal_.bg);
         g.StrokeRound(card, 9, WithAlpha(pal_.accent, 0.55f), 1.f);
@@ -1098,7 +1098,7 @@ float StudioWindow::PaintTabExport(Graphics& g, D2D1_RECT_F r, float y) {
         Button(g, ID_OPEN_OUT_DIR, Rect(card.left + 14, card.top + 102, abw, 34), T(lang_, L"Klasörde Göster", L"Show in Folder"), false);
         Button(g, ID_RUN_SETUP, Rect(card.left + 14 + abw + 8, card.top + 102, abw, 34), T(lang_, L"Setup'ı Test Et", L"Test Setup"), false);
         y += 162;
-    } else if (buildDone_) {
+    } else if (!building_ && buildDone_) {
         D2D1_RECT_F card = Rect(r.left, y, W, 68);
         g.FillRound(card, 9, pal_.bg);
         g.StrokeRound(card, 9, WithAlpha(pal_.danger, 0.7f), 1.f);
@@ -1394,7 +1394,7 @@ bool StudioWindow::OnAnimate(float dt) {
         more |= buildProgress_.Step(dt, 6.f);
         more |= building_.load();
     }
-    if (buildDone_ && buildThread_.joinable() && !building_) {
+    if (!closingPrompt_ && buildDone_ && buildThread_.joinable() && !building_) {
         buildThread_.join();
         // Post to top-level loop so the modal dialog never runs nested inside WM_TIMER.
         PostMessageW(hwnd_, kMsgBuildFinished, 0, 0);
@@ -1544,7 +1544,7 @@ bool StudioWindow::IsHandCursor(float x, float y) const {
 
 LRESULT StudioWindow::OnMessage(UINT msg, WPARAM wp, LPARAM lp, bool& handled) {
     if (msg == kMsgBuildFinished) {
-        ShowBuildReportDialog();
+        if (!closingPrompt_) ShowBuildReportDialog();
         handled = true;
         return 0;
     }
@@ -1676,6 +1676,8 @@ void StudioWindow::Click(int id) {
                 cfg_.licenseText = DefaultLicenseText(lang_);
                 SetEditText(ED_LICENSE, ToCrLf(cfg_.licenseText));
             }
+            if (cfg_.theme.preset == L"Özel" || cfg_.theme.preset == L"Custom")
+                cfg_.theme.preset = T(lang_, L"Özel", L"Custom");
             UpdateEditPlaceholders();
             ApplyConfigToPreview();
         }
@@ -1869,6 +1871,7 @@ void StudioWindow::SaveProject(bool saveAs) {
 
 void StudioWindow::StartBuild() {
     if (building_ || cfg_.sources.empty()) return;
+    if (buildThread_.joinable()) buildThread_.join();
     std::wstring out;
     std::wstring def = cfg_.outputPath.empty() ? SanitizeName(cfg_.appName) + L"_Setup.exe" : PathFileName(cfg_.outputPath);
     if (!PickSaveFile(hwnd_, {{T(lang_, L"Uygulama", L"Executable"), L"*.exe"}}, def, L"exe", out,
@@ -1900,11 +1903,19 @@ void StudioWindow::StartBuild() {
 
 bool StudioWindow::OnCloseRequest() {
     if (building_) {
-        if (!ShowStudioMessage(hwnd_, lang_, DialogKind::Warning, L"OBELISK",
-                               T(lang_, L"Derleme sürüyor. İptal edip çıkılsın mı?",
-                                        L"Build is in progress. Cancel and exit?"),
-                               true, settings_.uiScale))
+        closingPrompt_ = true;
+        bool yes = ShowStudioMessage(hwnd_, lang_, DialogKind::Warning, L"OBELISK",
+                                     T(lang_, L"Derleme sürüyor. İptal edip çıkılsın mı?",
+                                              L"Build is in progress. Cancel and exit?"),
+                                     true, settings_.uiScale);
+        closingPrompt_ = false;
+        if (!yes) {
+            if (buildDone_ && !building_) {
+                if (buildThread_.joinable()) buildThread_.join();
+                PostMessageW(hwnd_, kMsgBuildFinished, 0, 0);
+            }
             return false;
+        }
         buildCancel_ = true;
         if (buildThread_.joinable()) buildThread_.join();
     }

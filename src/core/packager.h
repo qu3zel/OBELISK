@@ -63,7 +63,8 @@ struct LoadedSetup {
     std::string manifestJson;
 
     const uint8_t* AssetData(const AssetRef& a) const {
-        return (a.size && a.offset + a.size <= assets.size()) ? assets.data() + a.offset : nullptr;
+        return (a.size && a.offset <= assets.size() && a.size <= assets.size() - a.offset)
+            ? assets.data() + a.offset : nullptr;
     }
 };
 

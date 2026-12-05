@@ -30,6 +30,7 @@ struct InstallProgress {
 };
 
 std::wstring ResolveInstallDir(const std::wstring& dir);
+bool IsValidInstallTarget(const std::wstring& rawOrExpandedDir);
 
 // Full installation. On failure or cancel everything written so far is rolled back.
 bool RunInstall(const LoadedSetup& setup, const InstallOptions& opt, InstallProgress* progress,

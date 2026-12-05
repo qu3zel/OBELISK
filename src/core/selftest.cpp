@@ -1,5 +1,6 @@
 #include "selftest.h"
 #include "install_engine.h"
+#include "i18n.h"
 #include <wincodec.h>
 #include <cstdio>
 #include <cstring>
@@ -175,7 +176,11 @@ int RunSelfTest(const std::wstring& outputDirArg) {
         rep.Check(ok, L"JSON manifest serileştirme/ayrıştırma (Unicode + kaçış karakterleri)");
         Json bad;
         rep.Check(!Json::Parse("{\"a\": [1, 2,}", bad), L"Bozuk JSON reddediliyor");
-        rep.Check(!Json::Parse("\"\\uD800\\u0041\"", bad), L"Geçersiz UTF-16 vekil çifti reddediliyor");
+        rep.Check(!Json::Parse("\"\\uD800\\u0041\"", bad) && !Json::Parse("\"\\uD800\"", bad) && !Json::Parse("\"\\uDC00\"", bad),
+                  L"Geçersiz/eşleşmemiş UTF-16 vekil çifti reddediliyor");
+        rep.Check(!Json::Parse("1e999", bad), L"Taşan JSON sayısı (Inf) reddediliyor");
+        Json bigNum(1e30);
+        rep.Check(bigNum.AsU64(42) == 42 && bigNum.AsInt(7) == 7, L"Aralık dışı sayı dönüşümünde varsayılan değer korunuyor");
         Json nanObj = Json::Object();
         nanObj["v"] = std::numeric_limits<double>::quiet_NaN();
         rep.Check(Json::Parse(nanObj.Dump(false), bad) && bad["v"].AsNumber(-1) == 0.0, L"NaN sayısı geçerli JSON'a (0) dönüştürülüyor");
@@ -184,6 +189,15 @@ int RunSelfTest(const std::wstring& outputDirArg) {
                      HexToColor("#ABC", col) && col == 0xAABBCCu &&
                      !HexToColor("-12345", col) && !HexToColor(" 0x123", col) && !HexToColor("#12345G", col);
         rep.Check(hexOk, L"HexToColor katı hex doğrulaması");
+        float nanF = std::numeric_limits<float>::quiet_NaN();
+        rep.Check(ClampUiScale(nanF) == 1.0f && ClampUiScale(0.2f) == 0.80f && ClampUiScale(3.0f) == 1.30f,
+                  L"ClampUiScale NaN ve sınır koruması");
+        rep.Check(SanitizeName(L"CON") == L"_CON" && SanitizeName(L"  ..App.. ") == L"App",
+                  L"SanitizeName rezerve aygıt adları ve kenar boşlukları koruması");
+        rep.Check(!IsValidInstallTarget(L"") && !IsValidInstallTarget(L"   ") && !IsValidInstallTarget(L".") &&
+                  !IsValidInstallTarget(L"MyApp") && !IsValidInstallTarget(L"C:\\") && !IsValidInstallTarget(L"C:\\MyApp\\..") &&
+                  IsValidInstallTarget(L"%LOCALAPPDATA%\\ObeliskApp") && IsValidInstallTarget(L"\\\\srv\\share\\app"),
+                  L"IsValidInstallTarget göreli/kök/geçersiz yol koruması");
     }
 
     // -------------------------------------------------------------- sample package
@@ -269,6 +283,8 @@ int RunSelfTest(const std::wstring& outputDirArg) {
         bool ok = a && ls.config.logoAsset.size == png.size() && memcmp(a, png.data(), png.size()) == 0 &&
                   DecodeImageFromMemory(a, (size_t)ls.config.logoAsset.size, w, h) && w == 64 && h == 64;
         rep.Check(ok, L"Gömülü logo birebir ve IWICStream ile RAM'den çözülebiliyor (64x64)");
+        AssetRef ovf{UINT64_MAX - 8, 16};
+        rep.Check(ls.AssetData(ovf) == nullptr, L"AssetData tamsayı taşması koruması");
     }
 
     // -------------------------------------------------------------- extraction
@@ -327,7 +343,8 @@ int RunSelfTest(const std::wstring& outputDirArg) {
     {
         OverlayInfo ui;
         ReadOverlayInfo(PathJoin(inst, L"uninstall.exe"), ui);
-        rep.Check(ui.present && ui.footer.archiveSize == 0, Fmt(L"uninstall.exe kompakt (arşivsiz, %ls)", FormatBytes(ui.fileSize).c_str()));
+        rep.Check(ui.present && ui.footer.archiveSize == 0 && ui.footer.assetsSize == 0,
+                  Fmt(L"uninstall.exe kompakt (arşivsiz/görselsiz, %ls)", FormatBytes(ui.fileSize).c_str()));
     }
 
     code = 99;
@@ -346,6 +363,17 @@ int RunSelfTest(const std::wstring& outputDirArg) {
         std::wstring badErr;
         bool okRoot = RunInstall(ls, badOpt, nullptr, nullptr, badLog, badErr);
         rep.Check(!okRoot && !badErr.empty(), L"Kök sürücüye (C:\\) kurulum güvenlik koruması ile engellendi");
+
+        // Verify PerformUninstall rejects '..' path traversal entries inside tampered logs.
+        std::wstring victim = PathJoin(tmp, L"victim_keep.txt");
+        WriteBytes(victim, Text("keep"));
+        InstallLog trav;
+        trav.installDir = PathJoin(tmp, L"appdir");
+        CreateDirectoryTree(trav.installDir);
+        trav.files.push_back(PathJoin(trav.installDir, L"..\\victim_keep.txt"));
+        std::wstring uerr;
+        PerformUninstall(trav, L"", nullptr, uerr);
+        rep.Check(FileExists(victim), L"PerformUninstall '..' dizin atlama (path traversal) girişimini reddetti");
     }
 
     // -------------------------------------------------------------- summary

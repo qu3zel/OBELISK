@@ -570,6 +570,7 @@ void FramelessWindow::SetUiScale(float uiScale) {
 }
 
 void FramelessWindow::RunModalLoop(HWND owner) {
+    modalOwner_ = owner;
     if (owner && IsWindow(owner)) EnableWindow(owner, FALSE);
     ShowWindow(hwnd_, SW_SHOW);
     UpdateWindow(hwnd_);
@@ -596,6 +597,7 @@ void FramelessWindow::RunModalLoop(HWND owner) {
         EnableWindow(owner, TRUE);
         SetForegroundWindow(owner);
     }
+    modalOwner_ = nullptr;
 }
 
 void FramelessWindow::ApplyDwmTheme(bool dark, uint32_t borderRgb) {
@@ -860,8 +862,12 @@ LRESULT FramelessWindow::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_DESTROY:
             KillTimer(hwnd_, kAnimTimer);
-            if (isModal_) modalDone_ = true;
-            else PostQuitMessage(0);
+            if (isModal_) {
+                if (modalOwner_ && IsWindow(modalOwner_)) EnableWindow(modalOwner_, TRUE);
+                modalDone_ = true;
+            } else {
+                PostQuitMessage(0);
+            }
             return 0;
         case WM_NCDESTROY: {
             HWND h = hwnd_;

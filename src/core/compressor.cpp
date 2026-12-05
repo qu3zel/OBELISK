@@ -99,6 +99,7 @@ Lznt1::Lznt1() {
 bool Lznt1::Compress(const uint8_t* src, uint32_t srcLen, std::vector<uint8_t>& dst, uint32_t& outLen, bool& outAllZero) {
     outAllZero = false;
     outLen = 0;
+    if (srcLen == 0) { outAllZero = true; return true; }
     if (!Available()) return false;
     std::lock_guard<std::mutex> lock(g_compressMutex);
     size_t cap = (size_t)srcLen + srcLen / 8 + 4096;
@@ -146,7 +147,7 @@ static void CollectDir(const std::wstring& dir, const std::wstring& rel, std::ve
 
 static std::wstring LowerKey(const std::wstring& s) {
     std::wstring o = s;
-    for (auto& c : o) c = (wchar_t)towlower(c);
+    if (!o.empty()) CharLowerBuffW(&o[0], (DWORD)o.size());
     return o;
 }
 
@@ -293,8 +294,14 @@ struct EntryMeta {
 };
 
 static bool ReadEntryMeta(FileHandle& in, uint64_t archiveEnd, EntryMeta& m, std::wstring& error) {
+    uint64_t pos0 = in.Tell();
+    if (pos0 > archiveEnd || archiveEnd - pos0 < 26) { error = L"Arşiv girdisi sınır dışı."; return false; }
     uint16_t plen = 0;
     if (!in.ReadT(plen)) { error = L"Arşiv kesik."; return false; }
+    uint64_t pos1 = in.Tell();
+    if (pos1 > archiveEnd || plen > archiveEnd - pos1 || (uint64_t)plen + 24 > archiveEnd - pos1) {
+        error = L"Arşiv girdisi sınır dışı."; return false;
+    }
     std::string p8(plen, '\0');
     if (plen && !in.Read(&p8[0], plen)) { error = L"Arşiv kesik."; return false; }
     m.path = FromUtf8(p8);
@@ -316,7 +323,10 @@ bool ListArchive(FileHandle& in, uint64_t archiveSize, std::vector<ArchiveEntryI
         EntryMeta m;
         if (!ReadEntryMeta(in, end, m, error)) return false;
         entries.push_back({m.path, m.originalSize, m.compressedSize, m.crc});
-        in.Seek(in.Tell() + m.compressedSize);
+        uint64_t pos = in.Tell();
+        if (m.compressedSize > end - pos || !in.Seek(pos + m.compressedSize)) {
+            error = L"Arşiv girdisi sınır dışı: " + m.path; return false;
+        }
     }
     return true;
 }
@@ -355,17 +365,19 @@ bool ExtractArchive(FileHandle& in, uint64_t archiveSize, const std::wstring& de
             if (cancel && cancel->load()) { error = L"İptal edildi."; return false; }
             ChunkHeader ch;
             uint64_t curPos = in.Tell();
-            if (curPos + sizeof(ChunkHeader) > entryEnd || !in.ReadT(ch) ||
-                ch.rawSize > kMaxChunkSize || ch.storedSize > kMaxChunkSize + 4096 ||
+            if (curPos > entryEnd || entryEnd - curPos < sizeof(ChunkHeader) || !in.ReadT(ch) ||
+                ch.rawSize == 0 || ch.rawSize > kMaxChunkSize || ch.storedSize > kMaxChunkSize + 4096 ||
                 ch.storedSize > entryEnd - in.Tell()) {
                 error = L"Bozuk blok: " + m.path; return false;
             }
             if (raw.size() < ch.rawSize) raw.resize(ch.rawSize);
             if (ch.flags == kChunkZero) {
+                if (ch.storedSize != 0) { error = L"Bozuk blok: " + m.path; return false; }
                 memset(raw.data(), 0, ch.rawSize);
             } else if (ch.flags == kChunkRaw) {
                 if (ch.storedSize != ch.rawSize || !in.Read(raw.data(), ch.rawSize)) { error = L"Bozuk blok: " + m.path; return false; }
             } else if (ch.flags == kChunkLznt1) {
+                if (ch.storedSize == 0) { error = L"Bozuk blok: " + m.path; return false; }
                 if (comp.size() < ch.storedSize) comp.resize(ch.storedSize);
                 if (!in.Read(comp.data(), ch.storedSize) || !lz.Decompress(comp.data(), ch.storedSize, raw.data(), ch.rawSize)) {
                     error = L"Açma hatası: " + m.path; return false;
@@ -378,7 +390,7 @@ bool ExtractArchive(FileHandle& in, uint64_t archiveSize, const std::wstring& de
             produced += ch.rawSize; done += ch.rawSize;
             if (progress) progress(done, hdr.totalOriginal, m.path);
         }
-        if (produced != m.originalSize || crc != m.crc) {
+        if (in.Tell() != entryEnd || produced != m.originalSize || crc != m.crc) {
             error = L"CRC32 doğrulaması başarısız: " + m.path; return false;
         }
     }

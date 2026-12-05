@@ -22,8 +22,12 @@ static void ApplyFilters(IFileDialog* dlg, const std::vector<FileFilter>& filter
 static void SetInitialFolder(IFileDialog* dlg, const std::wstring& initial) {
     if (initial.empty()) return;
     std::wstring p = ExpandEnv(initial);
-    while (!p.empty() && !DirExists(p)) p = PathParent(p);
-    if (p.empty()) return;
+    for (auto& c : p) if (c == L'/') c = L'\\';
+    while (!p.empty() && !DirExists(p)) {
+        p = PathParent(p);
+        if (p.size() == 2 && p[1] == L':') { p += L"\\"; break; }
+    }
+    if (p.empty() || !DirExists(p)) return;
     IShellItem* item = nullptr;
     if (SUCCEEDED(SHCreateItemFromParsingName(p.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
         dlg->SetFolder(item);
@@ -74,6 +78,7 @@ bool PickOpenFile(HWND owner, const std::vector<FileFilter>& filters, std::wstri
 }
 
 bool PickOpenFiles(HWND owner, const std::vector<FileFilter>& filters, std::vector<std::wstring>& out, const std::wstring& title) {
+    out.clear();
     IFileOpenDialog* dlg = nullptr;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return false;
     DWORD opts = 0;
@@ -158,16 +163,20 @@ std::wstring GetStartMenuProgramsDir() { return KnownFolder(FOLDERID_Programs); 
 std::wstring GetTempDir() {
     wchar_t buf[MAX_PATH + 1];
     DWORD n = GetTempPathW(MAX_PATH + 1, buf);
+    if (n == 0 || n > MAX_PATH) return L".";
     std::wstring s(buf, n);
-    while (!s.empty() && s.back() == L'\\') s.pop_back();
+    while (s.size() > 3 && s.back() == L'\\') s.pop_back();
     return s;
 }
 
 bool GetFreeDiskSpace(const std::wstring& path, uint64_t& freeBytes) {
     std::wstring p = ExpandEnv(path);
-    while (!p.empty() && !DirExists(p)) p = PathParent(p);
-    if (p.empty()) return false;
-    if (p.size() == 2 && p[1] == L':') p += L"\\";
+    for (auto& c : p) if (c == L'/') c = L'\\';
+    while (!p.empty() && !DirExists(p)) {
+        p = PathParent(p);
+        if (p.size() == 2 && p[1] == L':') { p += L"\\"; break; }
+    }
+    if (p.empty() || !DirExists(p)) return false;
     ULARGE_INTEGER avail{}, total{}, freeAll{};
     if (!GetDiskFreeSpaceExW(p.c_str(), &avail, &total, &freeAll)) return false;
     freeBytes = avail.QuadPart;
@@ -177,8 +186,16 @@ bool GetFreeDiskSpace(const std::wstring& path, uint64_t& freeBytes) {
 std::wstring SanitizeName(const std::wstring& s) {
     std::wstring o;
     for (wchar_t c : s) o.push_back(wcschr(L"\\/:*?\"<>|", c) || c < 32 ? L'_' : c);
+    while (!o.empty() && (o.front() == L' ' || o.front() == L'.')) o.erase(o.begin());
     while (!o.empty() && (o.back() == L' ' || o.back() == L'.')) o.pop_back();
-    return o.empty() ? L"App" : o;
+    if (o.empty()) return L"App";
+    static const wchar_t* const kReserved[] = {
+        L"CON", L"PRN", L"AUX", L"NUL",
+        L"COM1", L"COM2", L"COM3", L"COM4", L"COM5", L"COM6", L"COM7", L"COM8", L"COM9",
+        L"LPT1", L"LPT2", L"LPT3", L"LPT4", L"LPT5", L"LPT6", L"LPT7", L"LPT8", L"LPT9"
+    };
+    for (const wchar_t* r : kReserved) if (_wcsicmp(o.c_str(), r) == 0) return L"_" + o;
+    return o;
 }
 
 // ------------------------------------------------------------------ registry
@@ -261,15 +278,30 @@ bool LoadInstallLog(const std::wstring& installDir, InstallLog& log, std::wstrin
     return true;
 }
 
+static std::wstring NormalizeAbs(const std::wstring& p) {
+    if (p.empty()) return L"";
+    std::wstring in = p;
+    for (auto& c : in) if (c == L'/') c = L'\\';
+    wchar_t buf[MAX_PATH * 4];
+    DWORD n = GetFullPathNameW(in.c_str(), MAX_PATH * 4, buf, nullptr);
+    if (n == 0 || n >= MAX_PATH * 4) return L"";
+    std::wstring out(buf, n);
+    while (out.size() > 3 && out.back() == L'\\') out.pop_back();
+    return out;
+}
+
 static bool IsInside(const std::wstring& path, const std::wstring& dir) {
-    if (dir.size() < 4 || path.size() <= dir.size()) return false;
-    return _wcsnicmp(path.c_str(), dir.c_str(), dir.size()) == 0 && (path[dir.size()] == L'\\' || path[dir.size()] == L'/');
+    std::wstring np = NormalizeAbs(path), nd = NormalizeAbs(dir);
+    if (nd.size() < 4 || np.size() <= nd.size()) return false;
+    return _wcsnicmp(np.c_str(), nd.c_str(), nd.size()) == 0 && np[nd.size()] == L'\\';
 }
 
 static void RemoveEmptyDirsUpTo(std::wstring dir, const std::wstring& stopAt) {
-    while (!dir.empty() && (IsInside(dir, stopAt) || _wcsicmp(dir.c_str(), stopAt.c_str()) == 0)) {
+    dir = NormalizeAbs(dir);
+    std::wstring stop = NormalizeAbs(stopAt);
+    while (!dir.empty() && (IsInside(dir, stop) || _wcsicmp(dir.c_str(), stop.c_str()) == 0)) {
         if (!RemoveDirectoryW(dir.c_str())) break;
-        if (_wcsicmp(dir.c_str(), stopAt.c_str()) == 0) break;
+        if (_wcsicmp(dir.c_str(), stop.c_str()) == 0) break;
         dir = PathParent(dir);
     }
 }
@@ -307,8 +339,12 @@ bool PerformUninstall(const InstallLog& log, const std::wstring& skipFile,
         dirs.push_back(PathParent(f));
     }
     DeleteFileW(InstallLogPath(root).c_str());
-    std::sort(dirs.begin(), dirs.end(), [](const std::wstring& a, const std::wstring& b) { return a.size() > b.size(); });
-    dirs.erase(std::unique(dirs.begin(), dirs.end()), dirs.end());
+    std::sort(dirs.begin(), dirs.end(), [](const std::wstring& a, const std::wstring& b) {
+        return a.size() != b.size() ? a.size() > b.size() : _wcsicmp(a.c_str(), b.c_str()) < 0;
+    });
+    dirs.erase(std::unique(dirs.begin(), dirs.end(), [](const std::wstring& a, const std::wstring& b) {
+        return _wcsicmp(a.c_str(), b.c_str()) == 0;
+    }), dirs.end());
     for (auto& d : dirs) RemoveEmptyDirsUpTo(d, root);
     RemoveDirectoryW(root.c_str());
 

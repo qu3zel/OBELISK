@@ -56,7 +56,7 @@ bool WizardView::CanGoNext() const {
     switch (Current()) {
         case WizardStep::License: return state_.licenseAccepted;
         case WizardStep::Directory:
-            if (ResolveInstallDir(state_.installDir).size() <= 3) return false;
+            if (!IsValidInstallTarget(state_.installDir)) return false;
             if (state_.freeKnown && state_.freeBytes < cfg_.totalInstallSize) return false;
             return true;
         case WizardStep::Progress: return state_.done;
@@ -713,7 +713,7 @@ bool InstallerWindow::OnAnimate(float dt) {
             wchar_t buf[48]; swprintf(buf, 48, L"%.1f MB/s", done / (1024.0 * 1024.0) / secs);
             st.speedText = buf;
         }
-        if (prog_.finished) {
+        if (!closingPrompt_ && prog_.finished) {
             if (worker_.joinable()) worker_.join();
             st.installing = false;
             st.done = true;
@@ -761,6 +761,8 @@ void InstallerWindow::HandleAction(WizardAction a) {
                 std::wstring app = SanitizeName(setup_->config.appName);
                 if (_wcsicmp(PathFileName(dir).c_str(), app.c_str()) != 0) dir = PathJoin(dir, app);
                 SetWindowTextW(edit_, dir.c_str());
+                st.installDir = dir;
+                RefreshFreeSpace();
             }
             break;
         }
@@ -786,6 +788,7 @@ void InstallerWindow::HandleAction(WizardAction a) {
 }
 
 void InstallerWindow::StartInstall() {
+    if (worker_.joinable()) worker_.join();
     WizardState& st = view_.State();
     st.installing = true;
     st.done = st.failed = false;
@@ -812,12 +815,17 @@ void InstallerWindow::StartInstall() {
 bool InstallerWindow::OnCloseRequest() {
     WizardState& st = view_.State();
     if (st.installing) {
-        if (!ShowThemedMessage(hwnd_, setup_->config.theme, lang_, DialogKind::Warning,
-                               setup_->config.appName,
-                               T(lang_, L"Kurulum devam ediyor. İptal edilsin mi? Yapılan değişiklikler geri alınacak.",
-                                        L"Installation is in progress. Cancel now? All changes will be rolled back."),
-                               true))
+        closingPrompt_ = true;
+        bool yes = ShowThemedMessage(hwnd_, setup_->config.theme, lang_, DialogKind::Warning,
+                                     setup_->config.appName,
+                                     T(lang_, L"Kurulum devam ediyor. İptal edilsin mi? Yapılan değişiklikler geri alınacak.",
+                                              L"Installation is in progress. Cancel now? All changes will be rolled back."),
+                                     true);
+        closingPrompt_ = false;
+        if (!yes) {
+            if (prog_.finished) RequestAnimation();
             return false;
+        }
         cancel_ = true;
         if (worker_.joinable()) worker_.join();
         return true;

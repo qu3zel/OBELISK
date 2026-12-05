@@ -5,13 +5,52 @@
 namespace obk {
 
 std::wstring ResolveInstallDir(const std::wstring& dir) {
-    std::wstring d = ExpandEnv(dir);
+    size_t a = dir.find_first_not_of(L" \t\r\n");
+    if (a == std::wstring::npos) return L"";
+    size_t b = dir.find_last_not_of(L" \t\r\n");
+    std::wstring d = ExpandEnv(dir.substr(a, b - a + 1));
+    a = d.find_first_not_of(L" \t\r\n");
+    if (a == std::wstring::npos) return L"";
+    b = d.find_last_not_of(L" \t\r\n");
+    d = d.substr(a, b - a + 1);
     for (auto& c : d) if (c == L'/') c = L'\\';
     while (d.size() > 3 && d.back() == L'\\') d.pop_back();
     wchar_t full[MAX_PATH * 4];
     DWORD n = GetFullPathNameW(d.c_str(), MAX_PATH * 4, full, nullptr);
     if (n > 0 && n < MAX_PATH * 4) d = full;
+    while (d.size() > 3 && d.back() == L'\\') d.pop_back();
     return d;
+}
+
+bool IsValidInstallTarget(const std::wstring& rawOrExpandedDir) {
+    size_t a = rawOrExpandedDir.find_first_not_of(L" \t\r\n");
+    if (a == std::wstring::npos) return false;
+    size_t b = rawOrExpandedDir.find_last_not_of(L" \t\r\n");
+    std::wstring ex = ExpandEnv(rawOrExpandedDir.substr(a, b - a + 1));
+    a = ex.find_first_not_of(L" \t\r\n");
+    if (a == std::wstring::npos) return false;
+    b = ex.find_last_not_of(L" \t\r\n");
+    ex = ex.substr(a, b - a + 1);
+    for (auto& c : ex) if (c == L'/') c = L'\\';
+
+    bool isDrive = ex.size() >= 3 && ((ex[0] >= L'A' && ex[0] <= L'Z') || (ex[0] >= L'a' && ex[0] <= L'z')) &&
+                   ex[1] == L':' && ex[2] == L'\\';
+    bool isUnc = ex.size() >= 5 && ex[0] == L'\\' && ex[1] == L'\\';
+    if (!isDrive && !isUnc) return false;
+
+    size_t checkStart = isDrive ? 3 : 2;
+    for (size_t i = checkStart; i < ex.size(); ++i) {
+        wchar_t c = ex[i];
+        if (c < 32 || wcschr(L":*?\"<>|", c)) return false;
+    }
+
+    std::wstring resolved = ResolveInstallDir(ex);
+    if (isDrive) return resolved.size() > 3;
+    // UNC must have at least \\server\share\dir (3rd backslash after "\\")
+    size_t s1 = resolved.find(L'\\', 2);
+    if (s1 == std::wstring::npos) return false;
+    size_t s2 = resolved.find(L'\\', s1 + 1);
+    return s2 != std::wstring::npos && s2 + 1 < resolved.size();
 }
 
 std::wstring InstalledMainExe(const LoadedSetup& setup, const std::wstring& installDir) {
@@ -41,12 +80,16 @@ bool RunInstall(const LoadedSetup& setup, const InstallOptions& opt, InstallProg
         PerformUninstall(log, L"", nullptr, ignored);
     };
 
-    if (dir.size() <= 3) { error = T(lang, L"Geçersiz kurulum dizini (sürücü köküne kurulamaz).", L"Invalid directory (cannot install directly to drive root)."); return finish(false); }
+    if (!IsValidInstallTarget(opt.targetDir) || dir.size() <= 3) {
+        error = T(lang, L"Geçersiz kurulum dizini (tam yol olmalı ve sürücü köküne kurulamaz).",
+                        L"Invalid directory (must be a full path and cannot install directly to drive root).");
+        return finish(false);
+    }
 
     // Disk space check
     if (progress) progress->SetPhase(T(lang, L"DİSK ALANI DENETLENİYOR", L"CHECKING DISK SPACE"));
     uint64_t freeBytes = 0;
-    uint64_t need = cfg.totalInstallSize + setup.footer.payloadOffset + (4u << 20);
+    uint64_t need = cfg.totalInstallSize + (opt.registerUninstall ? setup.footer.payloadOffset : 0) + (1u << 20);
     if (GetFreeDiskSpace(dir, freeBytes) && freeBytes < need) {
         error = std::wstring(T(lang, L"Yetersiz disk alanı. Gerekli: ", L"Insufficient disk space. Required: ")) +
                 FormatBytes(need) + T(lang, L", boş: ", L", free: ") + FormatBytes(freeBytes);

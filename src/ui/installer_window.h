@@ -134,6 +134,7 @@ private:
     bool lastEditVis_ = false;
     std::thread worker_;
     std::atomic<bool> cancel_{false};
+    bool closingPrompt_ = false;
     InstallProgress prog_;
     InstallLog log_;
     LARGE_INTEGER startTick_{};

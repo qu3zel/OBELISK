@@ -24,6 +24,7 @@ namespace obk {
 inline std::string ToUtf8(const std::wstring& w) {
     if (w.empty()) return {};
     int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return {};
     std::string s(n, '\0');
     WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr);
     return s;
@@ -32,6 +33,7 @@ inline std::string ToUtf8(const std::wstring& w) {
 inline std::wstring FromUtf8(const std::string& s) {
     if (s.empty()) return {};
     int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+    if (n <= 0) return {};
     std::wstring w(n, L'\0');
     MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
     return w;
@@ -58,7 +60,7 @@ public:
     HANDLE Get() const { return h_; }
 
     static FileHandle OpenRead(const std::wstring& path) {
-        return FileHandle(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+        return FileHandle(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                       nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
     }
     static FileHandle Create(const std::wstring& path) {
@@ -109,6 +111,7 @@ inline bool ReadWholeFile(const std::wstring& path, std::vector<uint8_t>& out) {
     FileHandle f = FileHandle::OpenRead(path);
     if (!f.Valid()) return false;
     uint64_t sz = f.Size();
+    if (sz > (512ull << 20)) return false;
     out.resize((size_t)sz);
     return sz == 0 || f.Read(out.data(), (size_t)sz);
 }
