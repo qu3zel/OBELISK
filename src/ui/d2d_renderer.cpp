@@ -749,10 +749,12 @@ LRESULT FramelessWindow::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_SIZE: {
-            gfx_.Resize(LOWORD(lp), HIWORD(lp));
-            D2D1_SIZE_F sz = ClientDip();
-            OnResize(sz.width, sz.height);
-            Invalidate();
+            if (wp != SIZE_MINIMIZED) {
+                gfx_.Resize(LOWORD(lp), HIWORD(lp));
+                D2D1_SIZE_F sz = ClientDip();
+                OnResize(sz.width, sz.height);
+                Invalidate();
+            }
             return 0;
         }
         case WM_DPICHANGED: {
@@ -782,6 +784,7 @@ LRESULT FramelessWindow::Handle(UINT msg, WPARAM wp, LPARAM lp) {
                 bool more = false;
                 for (int i = 1; i <= 3; ++i) more |= btnAnim_[i].Step(dt, 18.f);
                 more |= OnAnimate(dt);
+                if (!hwnd_) return 0;
                 Invalidate();
                 if (!more) { KillTimer(hwnd_, kAnimTimer); animating_ = false; }
                 return 0;

@@ -51,6 +51,7 @@ void Json::DumpTo(std::string& out, bool pretty, int indent) const {
         case Type::Null: out += "null"; break;
         case Type::Bool: out += b_ ? "true" : "false"; break;
         case Type::Number: {
+            if (!std::isfinite(n_)) { out += "0"; break; }
             char b[64];
             if (std::fabs(n_) < 9007199254740992.0 && n_ == std::floor(n_)) snprintf(b, sizeof b, "%lld", (long long)n_);
             else snprintf(b, sizeof b, "%.9g", n_);
@@ -138,7 +139,7 @@ struct Parser {
                         if (!Hex4(cp)) return Fail("bad \\u escape");
                         if (cp >= 0xD800 && cp <= 0xDBFF && end - p >= 6 && p[0] == '\\' && p[1] == 'u') {
                             p += 2; uint32_t lo;
-                            if (!Hex4(lo)) return Fail("bad surrogate");
+                            if (!Hex4(lo) || lo < 0xDC00 || lo > 0xDFFF) return Fail("bad surrogate");
                             cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
                         }
                         AppendUtf8(o, cp);
@@ -232,10 +233,15 @@ bool HexToColor(const std::string& hex, uint32_t& out) {
     if (!h.empty() && h[0] == '#') h.erase(0, 1);
     if (h.size() == 3) h = std::string{h[0], h[0], h[1], h[1], h[2], h[2]};
     if (h.size() != 6) return false;
-    char* e = nullptr;
-    unsigned long v = strtoul(h.c_str(), &e, 16);
-    if (!e || *e) return false;
-    out = (uint32_t)v;
+    uint32_t v = 0;
+    for (char c : h) {
+        v <<= 4;
+        if (c >= '0' && c <= '9') v |= (uint32_t)(c - '0');
+        else if (c >= 'a' && c <= 'f') v |= (uint32_t)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') v |= (uint32_t)(c - 'A' + 10);
+        else return false;
+    }
+    out = v;
     return true;
 }
 

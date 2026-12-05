@@ -301,7 +301,8 @@ static bool ReadEntryMeta(FileHandle& in, uint64_t archiveEnd, EntryMeta& m, std
     if (!in.ReadT(m.originalSize) || !in.ReadT(m.compressedSize) || !in.ReadT(m.crc) || !in.ReadT(m.chunkCount)) {
         error = L"Arşiv kesik."; return false;
     }
-    if (in.Tell() + m.compressedSize > archiveEnd) { error = L"Arşiv girdisi sınır dışı: " + m.path; return false; }
+    uint64_t pos = in.Tell();
+    if (pos > archiveEnd || m.compressedSize > archiveEnd - pos) { error = L"Arşiv girdisi sınır dışı: " + m.path; return false; }
     return true;
 }
 
@@ -349,10 +350,14 @@ bool ExtractArchive(FileHandle& in, uint64_t archiveSize, const std::wstring& de
 
         uint32_t crc = 0;
         uint64_t produced = 0;
+        uint64_t entryEnd = in.Tell() + m.compressedSize;
         for (uint32_t c = 0; c < m.chunkCount; ++c) {
             if (cancel && cancel->load()) { error = L"İptal edildi."; return false; }
             ChunkHeader ch;
-            if (!in.ReadT(ch) || ch.rawSize > kMaxChunkSize || ch.storedSize > kMaxChunkSize + 4096) {
+            uint64_t curPos = in.Tell();
+            if (curPos + sizeof(ChunkHeader) > entryEnd || !in.ReadT(ch) ||
+                ch.rawSize > kMaxChunkSize || ch.storedSize > kMaxChunkSize + 4096 ||
+                ch.storedSize > entryEnd - in.Tell()) {
                 error = L"Bozuk blok: " + m.path; return false;
             }
             if (raw.size() < ch.rawSize) raw.resize(ch.rawSize);

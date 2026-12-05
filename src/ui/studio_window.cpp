@@ -1861,6 +1861,7 @@ void StudioWindow::StartBuild() {
     buildTotalBytes_ = 1;
     buildProgress_.Set(0);
     ProjectConfig snapshot = cfg_;
+    if (snapshot.appName.find_first_not_of(L" \t\r\n") == std::wstring::npos) snapshot.appName = L"Application";
     buildThread_ = std::thread([this, snapshot, out]() {
         BuildResult res;
         bool ok = BuildSetup(snapshot, GetSelfPath(), out, res,

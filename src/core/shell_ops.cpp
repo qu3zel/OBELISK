@@ -281,12 +281,19 @@ bool PerformUninstall(const InstallLog& log, const std::wstring& skipFile,
     size_t total = log.files.size() + log.shortcuts.size() + 2, done = 0;
     size_t failures = 0;
 
+    // Only delete .lnk shortcuts located inside Desktop or Start Menu Programs (log tampering guard).
+    std::wstring desktop = GetDesktopDir(), programs = GetStartMenuProgramsDir();
+    auto isSafeLnk = [&](const std::wstring& p) {
+        if (p.size() < 5 || _wcsicmp(p.c_str() + p.size() - 4, L".lnk") != 0) return false;
+        return (!desktop.empty() && IsInside(p, desktop)) || (!programs.empty() && IsInside(p, programs));
+    };
     for (auto& s : log.shortcuts) {
         if (progress) progress(done, total, PathFileName(s));
-        DeleteFileW(s.c_str());
+        if (isSafeLnk(s)) DeleteFileW(s.c_str());
         ++done;
     }
-    for (auto& d : log.shortcutDirs) RemoveDirectoryW(d.c_str());
+    for (auto& d : log.shortcutDirs)
+        if (!programs.empty() && IsInside(d, programs)) RemoveDirectoryW(d.c_str());
 
     // Only delete files that really live inside the install directory (log tampering guard).
     std::vector<std::wstring> dirs;

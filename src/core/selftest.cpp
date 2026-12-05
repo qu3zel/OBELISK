@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdarg>
+#include <limits>
 
 namespace obk {
 
@@ -174,6 +175,15 @@ int RunSelfTest(const std::wstring& outputDirArg) {
         rep.Check(ok, L"JSON manifest serileştirme/ayrıştırma (Unicode + kaçış karakterleri)");
         Json bad;
         rep.Check(!Json::Parse("{\"a\": [1, 2,}", bad), L"Bozuk JSON reddediliyor");
+        rep.Check(!Json::Parse("\"\\uD800\\u0041\"", bad), L"Geçersiz UTF-16 vekil çifti reddediliyor");
+        Json nanObj = Json::Object();
+        nanObj["v"] = std::numeric_limits<double>::quiet_NaN();
+        rep.Check(Json::Parse(nanObj.Dump(false), bad) && bad["v"].AsNumber(-1) == 0.0, L"NaN sayısı geçerli JSON'a (0) dönüştürülüyor");
+        uint32_t col = 0;
+        bool hexOk = HexToColor("#D4B475", col) && col == 0xD4B475u &&
+                     HexToColor("#ABC", col) && col == 0xAABBCCu &&
+                     !HexToColor("-12345", col) && !HexToColor(" 0x123", col) && !HexToColor("#12345G", col);
+        rep.Check(hexOk, L"HexToColor katı hex doğrulaması");
     }
 
     // -------------------------------------------------------------- sample package
@@ -329,6 +339,14 @@ int RunSelfTest(const std::wstring& outputDirArg) {
         if (!gone) Sleep(200);
     }
     rep.Check(gone, L"Kaldırma: dosyalar, klasör, kısayol ve kayıt defteri girdisi temizlendi");
+    {
+        InstallOptions badOpt;
+        badOpt.targetDir = L"C:\\";
+        InstallLog badLog;
+        std::wstring badErr;
+        bool okRoot = RunInstall(ls, badOpt, nullptr, nullptr, badLog, badErr);
+        rep.Check(!okRoot && !badErr.empty(), L"Kök sürücüye (C:\\) kurulum güvenlik koruması ile engellendi");
+    }
 
     // -------------------------------------------------------------- summary
     DeleteTree(tmp);

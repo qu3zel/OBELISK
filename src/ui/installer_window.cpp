@@ -613,6 +613,7 @@ void WizardView::PaintContent(Graphics& g, const D2D1_RECT_F& r) {
 // InstallerWindow
 // =====================================================================================
 static const UINT_PTR kEditId = 101;
+static const UINT kMsgAutoFinish = WM_APP + 1;
 
 InstallerWindow::InstallerWindow(std::unique_ptr<LoadedSetup> setup) : setup_(std::move(setup)) {}
 
@@ -719,7 +720,7 @@ bool InstallerWindow::OnAnimate(float dt) {
             st.phase = st.failed ? T(lang_, L"HATA", L"ERROR") : T(lang_, L"TAMAMLANDI", L"COMPLETE");
             if (!st.failed) st.currentFile = FormatBytes(prog_.total.load()) + T(lang_, L" kuruldu", L" installed");
             if (view_.State().index + 1 < (int)st.steps.size()) view_.Next();
-            else if (!st.failed) HandleAction(WizardAction::Finish);
+            else if (!st.failed) PostMessageW(hwnd_, kMsgAutoFinish, 0, 0);
         }
     }
     bool more = view_.Animate(dt) || st.installing;
@@ -728,7 +729,15 @@ bool InstallerWindow::OnAnimate(float dt) {
 }
 
 void InstallerWindow::OnMouseMove(float x, float y) { if (view_.MouseMove(x, y)) RequestAnimation(); }
-void InstallerWindow::OnMouseDown(float x, float y) { view_.MouseDown(x, y); }
+void InstallerWindow::OnMouseDown(float x, float y) {
+    if (view_.Current() == WizardStep::Directory && lastEditVis_ && edit_ &&
+        Contains(Inset(view_.DirEditRect(), -12.f, -9.f), x, y)) {
+        ReleaseCapture();
+        SetFocus(edit_);
+        return;
+    }
+    view_.MouseDown(x, y);
+}
 void InstallerWindow::OnMouseUp(float x, float y) { HandleAction(view_.MouseUp(x, y)); }
 void InstallerWindow::OnMouseWheel(float x, float y, float d) { if (view_.MouseWheel(x, y, d)) Invalidate(); }
 
@@ -817,6 +826,11 @@ bool InstallerWindow::OnCloseRequest() {
 }
 
 LRESULT InstallerWindow::OnMessage(UINT msg, WPARAM wp, LPARAM lp, bool& handled) {
+    if (msg == kMsgAutoFinish) {
+        HandleAction(WizardAction::Finish);
+        handled = true;
+        return 0;
+    }
     if (msg == WM_CTLCOLOREDIT && (HWND)lp == edit_) {
         const ThemeColors& c = setup_->config.theme.colors;
         HDC dc = (HDC)wp;
@@ -843,7 +857,12 @@ LRESULT InstallerWindow::OnMessage(UINT msg, WPARAM wp, LPARAM lp, bool& handled
         return 0;
     }
     if (msg == WM_KEYDOWN && wp == VK_RETURN) {
-        if (view_.CanGoNext()) HandleAction(view_.IsLastBeforeInstall() ? WizardAction::Install : WizardAction::Next);
+        if (view_.CanGoNext()) {
+            WizardStep cur = view_.Current();
+            bool isFinish = cur == WizardStep::Finish ||
+                            (cur == WizardStep::Progress && view_.State().done && view_.State().index + 1 >= (int)view_.State().steps.size());
+            HandleAction(isFinish ? WizardAction::Finish : (view_.IsLastBeforeInstall() ? WizardAction::Install : WizardAction::Next));
+        }
         handled = true;
         return 0;
     }
