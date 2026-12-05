@@ -43,6 +43,7 @@ public:
     bool MouseMove(float x, float y);                    // true when a redraw is needed
     void MouseDown(float x, float y);
     WizardAction MouseUp(float x, float y);
+    void CancelPress() { pressed_ = 0; }
     bool MouseWheel(float x, float y, float delta);
     bool IsInteractive(float x, float y) const;          // used to keep caption drag off widgets
 
@@ -106,6 +107,8 @@ protected:
     void OnAfterPaint() override { SyncEdit(); }
     bool OnAnimate(float dt) override;
     void OnMouseMove(float x, float y) override;
+    void OnMouseLeave() override;
+    void OnCaptureLost() override;
     void OnMouseDown(float x, float y) override;
     void OnMouseUp(float x, float y) override;
     void OnMouseWheel(float x, float y, float d) override;

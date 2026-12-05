@@ -1466,6 +1466,7 @@ void StudioWindow::OnCaptureLost() {
     draggingSlider_ = 0;
     draggingScroll_ = false;
     pressed_ = 0;
+    preview_.CancelPress();
 }
 
 void StudioWindow::OnMouseDown(float x, float y) {
@@ -1497,8 +1498,9 @@ void StudioWindow::OnMouseUp(float x, float y) {
     if (draggingScroll_) { draggingScroll_ = false; RequestAnimation(); return; }
     int hit = 0;
     for (auto& z : zones_) if (z.enabled && z.id && Contains(z.r, x, y)) hit = z.id;
-    if (hit && hit == pressed_) Click(hit);
+    int p = pressed_;
     pressed_ = 0;
+    if (hit && hit == p) { Click(hit); return; }
     float px, py;
     if (!tourActive_ && ToPreview(x, y, px, py)) PreviewAction(preview_.MouseUp(px, py));
 }
@@ -1825,6 +1827,7 @@ void StudioWindow::Click(int id) {
                 ProjectConfig c;
                 if (LoadProjectFile(f, c, err)) {
                     cfg_ = c; projectPath_ = f;
+                    buildDone_ = false; buildOk_ = false;
                     RecalcSources();
                     PopulateEditsFromConfig();
                     ApplyConfigToPreview(true);

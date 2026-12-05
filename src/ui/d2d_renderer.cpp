@@ -587,6 +587,10 @@ void FramelessWindow::RunModalLoop(HWND owner) {
             PostMessageW(hwnd_, WM_CLOSE, 0, 0);
             continue;
         }
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN && msg.hwnd != hwnd_) {
+            PostMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, msg.lParam);
+            continue;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

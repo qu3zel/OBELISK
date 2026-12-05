@@ -124,7 +124,7 @@ int RunUninstallMode(const LoadedSetup* setup, const std::wstring& stage2Dir, DW
                                  : (L"Remove " + appName + L" and all of its components from your computer?"), true))
             return 1;
         wchar_t tmpName[64];
-        swprintf(tmpName, 64, L"obelisk_uninst_%lu.exe", GetTickCount());
+        swprintf(tmpName, 64, L"obelisk_uninst_%lu_%lu.exe", GetCurrentProcessId(), GetTickCount());
         std::wstring tmp = PathJoin(GetTempDir(), tmpName);
         if (!CopyFileW(self.c_str(), tmp.c_str(), FALSE)) {
             if (!silent) ui::ShowThemedMessage(nullptr, theme, lang, ui::DialogKind::Error, dlgTitle,

@@ -73,7 +73,12 @@ public:
         }
         int dlgH = (int)std::lround(146.f + textH);
         HICON icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
-        if (!Create(title_, (int)dlgW, dlgH, false, icon, owner, true, uiScale)) return false;
+        if (!Graphics::D2D() || !Create(title_, (int)dlgW, dlgH, false, icon, owner, true, uiScale)) {
+            UINT fl = yesNo_ ? MB_YESNO : MB_OK;
+            fl |= (kind_ == DialogKind::Error ? MB_ICONERROR : kind_ == DialogKind::Warning ? MB_ICONWARNING : kind_ == DialogKind::Question ? MB_ICONQUESTION : MB_ICONINFORMATION);
+            int r = MessageBoxW(owner, msg_.c_str(), title_.c_str(), fl);
+            return yesNo_ ? (r == IDYES) : true;
+        }
         ApplyDwmTheme(pal_.dark, theme_.colors.border);
         RunModalLoop(owner);
         return accepted_;
@@ -136,6 +141,10 @@ protected:
             RequestAnimation();
         }
     }
+    void OnMouseLeave() override {
+        if (hot_) { hover_[hot_].target = 0; hot_ = 0; RequestAnimation(); }
+    }
+    void OnCaptureLost() override { pressed_ = 0; }
     void OnMouseDown(float x, float y) override { pressed_ = HitAt(x, y); }
     void OnMouseUp(float x, float y) override {
         int h = HitAt(x, y);
@@ -380,11 +389,17 @@ protected:
         if (editFont_) DeleteObject(editFont_);
         editFont_ = CreateFontW(-(int)std::lround(12.5f * scale), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-        if (hexEdit_) SendMessageW(hexEdit_, WM_SETFONT, (WPARAM)editFont_, TRUE);
+        if (hexEdit_) {
+            SendMessageW(hexEdit_, WM_SETFONT, (WPARAM)editFont_, TRUE);
+            SendMessageW(hexEdit_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+        }
         lastHexPx_ = {0, 0, 0, 0};
         Invalidate();
     }
 
+    void OnMouseLeave() override {
+        if (hot_) { hover_[hot_].target = 0; hot_ = 0; RequestAnimation(); }
+    }
     void OnCaptureLost() override { drag_ = 0; pressed_ = 0; }
 
     bool OnAnimate(float dt) override {

@@ -64,13 +64,20 @@ struct IcoDirEntry { BYTE w, h, colors, reserved; WORD planes, bitCount; DWORD b
 struct GrpIconEntry { BYTE w, h, colors, reserved; WORD planes, bitCount; DWORD bytes; WORD id; };
 #pragma pack(pop)
 
-struct ExistingRes { std::vector<WORD> iconIds, groupIds; };
-static BOOL CALLBACK EnumIconIdsProc(HMODULE, LPCWSTR type, LPWSTR name, LONG_PTR param) {
+struct ExistingRes {
+    std::vector<std::pair<WORD, WORD>> icons, groups;
+};
+static BOOL CALLBACK EnumIconLangProc(HMODULE, LPCWSTR type, LPCWSTR name, WORD lang, LONG_PTR param) {
     auto* ex = reinterpret_cast<ExistingRes*>(param);
     if (IS_INTRESOURCE(name)) {
-        if (type == RT_ICON) ex->iconIds.push_back((WORD)(uintptr_t)name);
-        else if (type == RT_GROUP_ICON) ex->groupIds.push_back((WORD)(uintptr_t)name);
+        WORD id = (WORD)(uintptr_t)name;
+        if (type == RT_ICON) ex->icons.push_back({id, lang});
+        else if (type == RT_GROUP_ICON) ex->groups.push_back({id, lang});
     }
+    return TRUE;
+}
+static BOOL CALLBACK EnumIconIdsProc(HMODULE mod, LPCWSTR type, LPWSTR name, LONG_PTR param) {
+    if (IS_INTRESOURCE(name)) EnumResourceLanguagesW(mod, type, name, EnumIconLangProc, param);
     return TRUE;
 }
 
@@ -100,8 +107,8 @@ bool UpdateExeIcon(const std::wstring& exePath, const std::wstring& icoPath, std
     HANDLE h = BeginUpdateResourceW(exePath.c_str(), FALSE);
     if (!h) { error = L"BeginUpdateResourceW başarısız."; return false; }
     const WORD lang = MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL);
-    for (WORD id : existing.iconIds) UpdateResourceW(h, RT_ICON, MAKEINTRESOURCEW(id), lang, nullptr, 0);
-    for (WORD id : existing.groupIds) UpdateResourceW(h, RT_GROUP_ICON, MAKEINTRESOURCEW(id), lang, nullptr, 0);
+    for (auto& kv : existing.icons) UpdateResourceW(h, RT_ICON, MAKEINTRESOURCEW(kv.first), kv.second, nullptr, 0);
+    for (auto& kv : existing.groups) UpdateResourceW(h, RT_GROUP_ICON, MAKEINTRESOURCEW(kv.first), kv.second, nullptr, 0);
 
     for (WORD i = 0; i < dir->count; ++i) {
         const IcoDirEntry& e = entries[i];
@@ -135,16 +142,22 @@ bool BuildSetup(const ProjectConfig& project, const std::wstring& stubSource, co
     };
     auto report = [&](BuildPhase ph, uint64_t d, uint64_t t, const std::wstring& item) { if (progress) progress(ph, d, t, item); };
 
+    auto normPath = [](const std::wstring& p) {
+        wchar_t buf[MAX_PATH * 4];
+        DWORD n = GetFullPathNameW(p.c_str(), MAX_PATH * 4, buf, nullptr);
+        return (n > 0 && n < MAX_PATH * 4) ? std::wstring(buf) : p;
+    };
     report(BuildPhase::Preparing, 0, 1, L"");
     if (outputPath.empty()) { result.error = L"Çıktı yolu belirtilmedi."; return false; }
-    if (_wcsicmp(outputPath.c_str(), stubSource.c_str()) == 0) { result.error = L"Çıktı, çalışan EXE ile aynı olamaz."; return false; }
+    std::wstring normOut = normPath(outputPath), normStub = normPath(stubSource);
+    if (_wcsicmp(normOut.c_str(), normStub.c_str()) == 0) { result.error = L"Çıktı, çalışan EXE ile aynı olamaz."; return false; }
 
     std::vector<ArchiveSource> files;
     uint64_t total = 0;
     CollectSources(project.sources, files, &total);
     // Guard: never package the output file itself if saved inside a selected source folder.
     files.erase(std::remove_if(files.begin(), files.end(), [&](const ArchiveSource& s) {
-        return _wcsicmp(s.absolutePath.c_str(), outputPath.c_str()) == 0;
+        return _wcsicmp(normPath(s.absolutePath).c_str(), normOut.c_str()) == 0;
     }), files.end());
     if (files.empty()) { result.error = L"Paketlenecek dosya bulunamadı."; return false; }
 
@@ -256,10 +269,11 @@ bool WriteUninstaller(const LoadedSetup& setup, const std::wstring& dstPath, std
     ObeliskFooter ft{};
     ft.payloadOffset = out.Tell();
     ft.archiveSize = 0;
-    ft.assetsSize = setup.assets.size();
-    if (!setup.assets.empty() && !out.Write(setup.assets.data(), setup.assets.size())) { error = L"Uninstaller yazılamadı."; return false; }
+    ft.assetsSize = 0;
     ProjectConfig cfg = setup.config;
     cfg.uninstallerMode = true;
+    cfg.logoAsset = AssetRef{};
+    cfg.backgroundAsset = AssetRef{};
     std::string json = ProjectToJson(cfg, false).Dump(false);
     if (!out.Write(json.data(), json.size())) { error = L"Uninstaller yazılamadı."; return false; }
     ft.manifestSize = json.size();

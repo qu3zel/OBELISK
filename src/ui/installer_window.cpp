@@ -521,8 +521,8 @@ void WizardView::PaintContent(Graphics& g, const D2D1_RECT_F& r) {
             g.StrokeRound(field, rad, editFocused ? WithAlpha(pal_.accent, 0.9f) : pal_.border, editFocused ? 1.4f : 1.f);
             if (editFocused) g.StrokeRound(Inset(field, -3, -3), rad + 3, WithAlpha(pal_.accent, 0.18f), 2.f);
             dirEditRect_ = Inset(field, 12, 9);
-            if (previewMode) {
-                TextStyle ft; ft.size = 13.f;
+            if (previewMode || !PageSettled()) {
+                TextStyle ft; ft.size = 13.f; ft.classicSegoe = true;
                 g.Text(state_.installDir, dirEditRect_, pal_.text, ft);
             }
             Button(g, Z_BROWSE, D2D1::RectF(r.right - 110, y, r.right, y + 38), T(lang_, L"Gözat…", L"Browse…"), false, true);
@@ -732,6 +732,8 @@ bool InstallerWindow::OnAnimate(float dt) {
 }
 
 void InstallerWindow::OnMouseMove(float x, float y) { if (view_.MouseMove(x, y)) RequestAnimation(); }
+void InstallerWindow::OnMouseLeave() { if (view_.MouseMove(-1000, -1000)) RequestAnimation(); }
+void InstallerWindow::OnCaptureLost() { view_.CancelPress(); }
 void InstallerWindow::OnMouseDown(float x, float y) {
     if (view_.Current() == WizardStep::Directory && lastEditVis_ && edit_ &&
         Contains(Inset(view_.DirEditRect(), -12.f, -9.f), x, y)) {
