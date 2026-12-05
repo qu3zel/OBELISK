@@ -266,8 +266,8 @@ public:
         uint32_t bgc = pal_.dark ? 0x14161B : theme_.colors.surface2;
         editBrush_ = CreateSolidBrush(RGB((bgc >> 16) & 0xFF, (bgc >> 8) & 0xFF, bgc & 0xFF));
         hexEdit_ = CreateWindowExW(0, L"EDIT", FromUtf8(ColorToHex(curRgb_)).c_str(),
-                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
-                                   0, 0, 10, 10, hwnd_, (HMENU)701, GetModuleHandleW(nullptr), nullptr);
+                                   WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL,
+                                   0, 0, 100, 20, hwnd_, (HMENU)701, GetModuleHandleW(nullptr), nullptr);
         SendMessageW(hexEdit_, WM_SETFONT, (WPARAM)editFont_, TRUE);
         SendMessageW(hexEdit_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
         SendMessageW(hexEdit_, EM_SETLIMITTEXT, 7, 0);
@@ -381,7 +381,7 @@ protected:
             SetWindowPos(hexEdit_, nullptr, px.left, px.top, px.right - px.left, px.bottom - px.top,
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS);
             lastHexPx_ = px;
-            InvalidateRect(hexEdit_, nullptr, TRUE);
+            RedrawWindow(hexEdit_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         }
     }
 

@@ -108,7 +108,7 @@ bool StudioWindow::Init(const std::wstring& projectToOpen) {
     RecalcSources();
     PopulateEditsFromConfig();
     ApplyConfigToPreview(true);
-    tabAnim_.Set(1.f);
+    tabAnim_.Set((float)tab_);
 
     ShowWindow(hwnd_, SW_SHOW);
     UpdateWindow(hwnd_);
@@ -187,14 +187,23 @@ void StudioWindow::PopulateEditsFromConfig() {
     SetEditText(ED_LICENSE, ToCrLf(cfg_.licenseText));
 }
 
+void StudioWindow::HideAllEdits() {
+    for (int i = 0; i < ED_COUNT; ++i) {
+        if (edits_[i] && lastEditVis_[i]) {
+            ShowWindow(edits_[i], SW_HIDE);
+            lastEditVis_[i] = false;
+        }
+    }
+    if (focusedEdit_ >= 0) { focusedEdit_ = -1; if (hwnd_) SetFocus(hwnd_); }
+}
+
 void StudioWindow::SyncEdits() {
     float s = Scale();
     int linePx = (int)std::lround(17.f * s);
-    bool settled = tabAnim_.value > 0.96f;
-    bool anyChanged = false;
+    bool anyMovedOrHidden = false;
     for (int i = 0; i < ED_COUNT; ++i) {
         if (!edits_[i]) continue;
-        bool show = !tourActive_ && settled && editWanted_[i] && RW(editRects_[i]) > 8.f && RH(editRects_[i]) > 8.f;
+        bool show = !tourActive_ && editWanted_[i] && RW(editRects_[i]) > 8.f && RH(editRects_[i]) > 8.f;
         if (show) {
             D2D1_RECT_F r = editRects_[i];
             RECT px{};
@@ -210,22 +219,25 @@ void StudioWindow::SyncEdits() {
                 px.top = cy - linePx / 2;
                 px.bottom = px.top + linePx;
             }
-            if (!lastEditVis_[i] || memcmp(&px, &lastEditPx_[i], sizeof(RECT)) != 0) {
+            bool wasVis = lastEditVis_[i];
+            bool moved = wasVis && memcmp(&px, &lastEditPx_[i], sizeof(RECT)) != 0;
+            if (!wasVis || moved) {
                 SetWindowPos(edits_[i], nullptr, px.left, px.top, std::max<LONG>(4, px.right - px.left),
                              std::max<LONG>(4, px.bottom - px.top),
                              SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS);
                 lastEditPx_[i] = px;
                 lastEditVis_[i] = true;
-                anyChanged = true;
+                RedrawWindow(edits_[i], nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+                if (moved) anyMovedOrHidden = true;
             }
         } else if (lastEditVis_[i]) {
             ShowWindow(edits_[i], SW_HIDE);
             lastEditVis_[i] = false;
             if (focusedEdit_ == i) { focusedEdit_ = -1; SetFocus(hwnd_); }
-            anyChanged = true;
+            anyMovedOrHidden = true;
         }
     }
-    if (anyChanged) {
+    if (anyMovedOrHidden) {
         // Parent was painted with WS_CLIPCHILDREN around old child rects; schedule one clean repaint at the new rects.
         InvalidateRect(hwnd_, nullptr, FALSE);
         for (int i = 0; i < ED_COUNT; ++i)
@@ -412,13 +424,11 @@ void StudioWindow::EditBox(Graphics& g, EditSlot slot, const D2D1_RECT_F& box, c
         editWanted_[slot] = true;
         zones_.push_back({box, kFocusZoneBase + (int)slot, true});
     }
-    if (!fits || !lastEditVis_[slot] || tabAnim_.value <= 0.96f || tourActive_) {
-        // Match the native Win32 EDIT font (classic Segoe UI at exact rounded pixel height) and inner rect
-        // so text never jumps in size or position when the native EDIT appears after tab animation settles.
+    if (!fits || tourActive_) {
+        // Draw fallback text only when the native EDIT cannot be displayed (partially scrolled or behind tutorial scrim).
         float s = Scale();
         TextStyle ts;
         ts.size = (float)std::lround(12.5f * s) / s;
-        ts.classicSegoe = true;
         ts.wrap = multiline;
         ts.ellipsis = !multiline;
         ts.valign = multiline ? ParaAlign::Top : ParaAlign::Middle;
@@ -584,13 +594,19 @@ void StudioWindow::PaintSidebar(Graphics& g, const D2D1_RECT_F& r) {
     g.FillRound(bar, 9, pal_.bg);
     g.StrokeRound(bar, 9, pal_.border, 1.f);
     float tw = RW(bar) / TabCount;
+    // Animated active-tab pill gliding cleanly across the tab bar
+    {
+        float px = bar.left + tabAnim_.value * tw + 3.f;
+        D2D1_RECT_F pill = D2D1::RectF(px, bar.top + 3.f, px + tw - 6.f, bar.bottom - 3.f);
+        g.FillRound(pill, 7, pal_.surface2);
+        g.StrokeRound(pill, 7, WithAlpha(pal_.accent, 0.48f), 1.f);
+    }
     for (int i = 0; i < TabCount; ++i) {
         D2D1_RECT_F t = D2D1::RectF(bar.left + i * tw + 3, bar.top + 3, bar.left + (i + 1) * tw - 3, bar.bottom - 3);
         zones_.push_back({t, ID_TAB0 + i, true});
         bool act = i == (int)tab_;
         float h = Hover(ID_TAB0 + i);
-        if (act) { g.FillRound(t, 7, pal_.surface2); g.StrokeRound(t, 7, WithAlpha(pal_.accent, 0.48f), 1.f); }
-        else if (h > 0.01f) g.FillRound(t, 7, WithAlpha(pal_.text, 0.045f * h));
+        if (!act && h > 0.01f) g.FillRound(t, 7, WithAlpha(pal_.text, 0.045f * h));
         TextStyle ts; ts.size = 11.8f; ts.align = TextAlign::Center; ts.weight = act ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
         g.Text(names[i], t, act ? pal_.accent : pal_.text2, ts);
     }
@@ -600,14 +616,7 @@ void StudioWindow::PaintSidebar(Graphics& g, const D2D1_RECT_F& r) {
     tourRectSidebarBody_ = D2D1::RectF(r.left + 12.f, sidebarVp_.top + 2.f, r.right - 12.f, std::min(sidebarVp_.bottom - 6.f, sidebarVp_.top + 430.f));
     D2D1_RECT_F content = D2D1::RectF(r.left + 22, sidebarVp_.top + 8, r.right - 22, sidebarVp_.bottom);
 
-    float a = tabAnim_.value, ease = 1.f - (1.f - a) * (1.f - a);
-    float dx = (1.f - ease) * 14.f;
     g.PushClip(sidebarVp_);
-    if (ease < 0.995f) {
-        g.PushLayer(sidebarVp_, std::max(0.02f, ease));
-        g.SetTransform(D2D1::Matrix3x2F::Translation(dx, 0));
-    }
-    size_t z0 = zones_.size();
     float startY = content.top - scrollY_;
     float endY = startY;
     switch (tab_) {
@@ -615,11 +624,6 @@ void StudioWindow::PaintSidebar(Graphics& g, const D2D1_RECT_F& r) {
         case TabTheme:   endY = PaintTabTheme(g, content, startY); break;
         case TabSteps:   endY = PaintTabSteps(g, content, startY); break;
         default:         endY = PaintTabExport(g, content, startY); break;
-    }
-    if (ease < 0.995f) {
-        g.SetTransform(D2D1::Matrix3x2F::Identity());
-        g.PopLayer();
-        for (size_t i = z0; i < zones_.size(); ++i) { zones_[i].r.left += dx; zones_[i].r.right += dx; }
     }
 
     // Scrollbar
@@ -1188,7 +1192,7 @@ void StudioWindow::StartTutorial() {
     tourFade_.value = 0.f;
     tourFade_.target = 1.f;
     activeColorSlot_ = -1;
-    if (focusedEdit_ >= 0) { focusedEdit_ = -1; SetFocus(hwnd_); }
+    HideAllEdits();
     SetTourStep(0);
     // Snap spotlight onto step 0 on start so it fades in cleanly without flying from (0,0).
     float rad = 18.f;
@@ -1202,10 +1206,10 @@ void StudioWindow::SetTourStep(int step) {
     tourStep_ = std::max(0, std::min(kTourSteps - 1, step));
     Tab wantTab = (tourStep_ == 2 || tourStep_ == 3) ? TabTheme : TabGeneral;
     if (tab_ != wantTab) {
+        HideAllEdits();
         tab_ = wantTab;
         scrollY_ = 0.f;
-        tabAnim_.value = 0.f;
-        tabAnim_.target = 1.f;
+        tabAnim_.target = (float)tab_;
     } else if (scrollY_ > 0.f) {
         scrollY_ = 0.f;
     }
@@ -1682,12 +1686,12 @@ void StudioWindow::Click(int id) {
     } else if (id >= ID_TAB0 && id < ID_TAB0 + TabCount) {
         Tab nt = (Tab)(id - ID_TAB0);
         if (tab_ != nt) {
+            HideAllEdits();
             tab_ = nt;
             scrollY_ = 0;
-            tabAnim_.value = 0; tabAnim_.target = 1;
+            tabAnim_.target = (float)tab_;
             hover_.clear(); hot_ = 0;
             activeColorSlot_ = -1;
-            if (focusedEdit_ >= 0) { focusedEdit_ = -1; SetFocus(hwnd_); }
         }
     } else if (id >= ID_PRESET0 && id < ID_PRESET0 + (int)ThemePresets().size()) {
         ApplyPreset(cfg_.theme, ThemePresets()[id - ID_PRESET0].name);

@@ -102,6 +102,7 @@ private:
     void PopulateEditsFromConfig();
     void PopulateHexEdits();
     void UpdateEditPlaceholders();
+    void HideAllEdits();
     void SyncEdits();
     void OnEditChanged(EditSlot slot);
     std::wstring ReadEditText(EditSlot slot) const;
